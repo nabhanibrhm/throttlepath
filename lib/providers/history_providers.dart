@@ -7,6 +7,7 @@ import '../data/database_service.dart';
 import '../data/models/ride.dart';
 import '../data/models/track_point.dart';
 import '../data/models/trip.dart';
+import '../data/route_summary.dart';
 import '../data/trip_stats.dart';
 import '../services/geocode_backfill.dart';
 import '../services/permission_service.dart';
@@ -18,6 +19,16 @@ import '../services/route_derivation.dart';
 /// any deleted in-screen via `ref.invalidate`).
 final rideHistoryProvider = FutureProvider.autoDispose<List<Ride>>((ref) {
   return DatabaseService.instance.getStandaloneRides();
+});
+
+/// The routes ridden often enough to compare, trip stints included.
+///
+/// Watches [rideHistoryProvider] only so that everything which refreshes History
+/// after a rename, a delete or a backfill refreshes this too.
+final routesProvider =
+    FutureProvider.autoDispose<List<RouteSummary>>((ref) async {
+  ref.watch(rideHistoryProvider);
+  return summarizeRoutes(await DatabaseService.instance.getAllRides());
 });
 
 /// The single most recent finished ride — the "last ride" context line the

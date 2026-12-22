@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import 'hairline_row.dart';
 import 'place_route_label.dart';
 import 'ride_detail_screen.dart';
+import 'routes_screen.dart';
 import 'trip_detail_screen.dart';
 import 'week_strip.dart';
 
@@ -408,6 +409,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       ),
                     ] else
                       const Spacer(),
+                    TextButton.icon(
+                      icon: const Icon(Icons.route, size: 20),
+                      label: const Text('Routes'),
+                      style: TextButton.styleFrom(
+                          foregroundColor: cx.textBright),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const RoutesScreen()),
+                      ),
+                    ),
                     IconButton(
                       icon: Icon(_searching ? Icons.close : Icons.search),
                       color: cx.textBright,
