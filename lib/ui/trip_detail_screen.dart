@@ -19,6 +19,7 @@ import 'no_track_notice.dart';
 import 'place_route_label.dart';
 import 'rename_dialog.dart';
 import 'ride_detail_screen.dart';
+import 'route_line_layer.dart';
 import 'share_flow.dart';
 import 'tracking_map_screen.dart' show basemapUrl;
 
@@ -368,12 +369,12 @@ class _TripMap extends StatelessWidget {
   Widget build(BuildContext context) {
     final cx = AppColors.of(context);
 
-    // Per-stint polylines + the flattened point set for the camera fit. A stint
+    // Per-stint runs + the flattened point set for the camera fit. A stint
     // draws one polyline per continuously-tracked run, with a dimmed dash across
     // each blackout — one line through the gap would put the trip down roads
     // nobody rode, and the camera would frame them too.
-    final polylines = <Polyline>[];
-    final connectors = <Polyline>[];
+    final stintRuns = <({int stint, List<LatLng> points})>[];
+    final gaps = <List<LatLng>>[];
     final allPoints = <LatLng>[];
     final stintLatLngs = <List<LatLng>>[];
     for (var i = 0; i < stintTracks.length; i++) {
@@ -384,17 +385,9 @@ class _TripMap extends StatelessWidget {
           for (final p in runs[r]) LatLng(p.latitude, p.longitude),
         ];
         if (r > 0 && pts.isNotEmpty && run.isNotEmpty) {
-          connectors.add(Polyline(
-            points: [pts.last, run.first],
-            strokeWidth: 3.5,
-            color: cx.textDim.withValues(alpha: 0.55),
-            pattern: StrokePattern.dashed(segments: const [12, 10]),
-          ));
+          gaps.add([pts.last, run.first]);
         }
-        if (run.length >= 2) {
-          polylines.add(
-              Polyline(points: run, strokeWidth: 5, color: _stintColor(i)));
-        }
+        if (run.length >= 2) stintRuns.add((stint: i, points: run));
         pts.addAll(run);
       }
       stintLatLngs.add(pts);
@@ -441,8 +434,27 @@ class _TripMap extends StatelessWidget {
           userAgentPackageName: 'id.co.opentrack.throttlepath',
           tileProvider: NetworkTileProvider(silenceExceptions: true),
         ),
-        if (connectors.isNotEmpty) PolylineLayer(polylines: connectors),
-        if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
+        RouteLineLayer(
+          linesFor: (width) => [
+            // Gaps first, so every stint paints over them.
+            for (final gap in gaps)
+              Polyline(
+                points: gap,
+                strokeWidth: gapLineWidth(width),
+                color: cx.textDim.withValues(alpha: 0.55),
+                pattern: StrokePattern.dashed(segments: const [12, 10]),
+              ),
+            for (final run in stintRuns)
+              Polyline(
+                points: run.points,
+                strokeWidth: width,
+                color: _stintColor(run.stint),
+                // Total extra width, so 2 is 1px of casing on each side.
+                borderStrokeWidth: 2,
+                borderColor: _stintOutline,
+              ),
+          ],
+        ),
         MarkerLayer(
           markers: [
             for (final t in turnarounds) _dot(t, cx.textDim, cx.onAccent, 12),

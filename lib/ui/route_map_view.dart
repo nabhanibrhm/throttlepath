@@ -8,6 +8,7 @@ import '../core/units.dart';
 import '../data/models/track_point.dart';
 import '../theme/app_theme.dart';
 import 'no_track_notice.dart';
+import 'route_line_layer.dart';
 import 'tracking_map_screen.dart' show basemapUrl;
 
 /// The recorded route drawn as a speed-coloured polyline with start/end markers
@@ -54,11 +55,11 @@ class RouteMapView extends StatelessWidget {
     // displaced excursion; what is left are honest blackouts, and drawing
     // straight through one would claim roads nobody rode.
     final runs = splitIntoRuns(points, fixOf: trackPointFix);
-    final segments = [
-      ..._gapConnectors(runs, cx),
-      for (final run in _runRanges(runs))
-        ..._speedSegments(route, speeds, maxSpeed, run.from, run.to),
-    ];
+    List<Polyline> segmentsFor(double width) => [
+          ..._gapConnectors(runs, cx, width),
+          for (final run in _runRanges(runs))
+            ..._speedSegments(route, speeds, maxSpeed, run.from, run.to, width),
+        ];
 
     // Map, then the legend as a real row beneath it (spec 7.2). It used to float
     // in the map's bottom-left corner, where it sat on top of whatever road
@@ -99,7 +100,7 @@ class RouteMapView extends StatelessWidget {
                     userAgentPackageName: 'id.co.opentrack.throttlepath',
                     tileProvider: NetworkTileProvider(silenceExceptions: true),
                   ),
-                  if (segments.isNotEmpty) PolylineLayer(polylines: segments),
+                  RouteLineLayer(linesFor: segmentsFor),
                   MarkerLayer(
                     markers: [
                       // Start is hollow, finish solid.
@@ -140,7 +141,9 @@ class RouteMapView extends StatelessWidget {
   /// be read off the legend as a speed, and there is no speed here — nothing was
   /// measured. A neutral dash reads as what it is, an inference, and it keeps
   /// reading that way when the gap is 16 km instead of 400 m.
-  List<Polyline> _gapConnectors(List<List<TrackPoint>> runs, AppPalette cx) => [
+  List<Polyline> _gapConnectors(
+          List<List<TrackPoint>> runs, AppPalette cx, double width) =>
+      [
         for (var i = 1; i < runs.length; i++)
           if (runs[i - 1].isNotEmpty && runs[i].isNotEmpty)
             Polyline(
@@ -148,7 +151,7 @@ class RouteMapView extends StatelessWidget {
                 LatLng(runs[i - 1].last.latitude, runs[i - 1].last.longitude),
                 LatLng(runs[i].first.latitude, runs[i].first.longitude),
               ],
-              strokeWidth: 3.5,
+              strokeWidth: gapLineWidth(width),
               color: cx.textDim.withValues(alpha: 0.55),
               pattern: StrokePattern.dashed(segments: _gapDash),
             ),
@@ -164,6 +167,7 @@ class RouteMapView extends StatelessWidget {
     double maxSpeed,
     int from,
     int to,
+    double width,
   ) {
     if (to - from < 2) return const [];
     int bandOf(int seg) {
@@ -179,7 +183,7 @@ class RouteMapView extends StatelessWidget {
     void flush(int endSeg) {
       out.add(Polyline(
         points: route.sublist(runStart - 1, endSeg + 1),
-        strokeWidth: 5,
+        strokeWidth: width,
         color: SpeedPalette.at(runBand / (_bands - 1)),
       ));
     }
