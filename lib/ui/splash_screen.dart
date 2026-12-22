@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../data/database_service.dart';
+import '../services/backup_service.dart';
 import '../services/ride_recovery.dart';
 import '../services/tile_cache_service.dart';
 import '../services/tracking_service.dart';
@@ -51,7 +51,7 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _init() async {
-    await DatabaseService.instance.open();
+    await BackupService.openDatabase();
     await TileCacheService.configure();
     await TrackingService.instance.configure();
     // Close out any ride the OS killed mid-recording. Must come after

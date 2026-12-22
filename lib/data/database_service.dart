@@ -6,6 +6,34 @@ import 'models/track_point.dart';
 import 'models/trip.dart';
 import 'ride_stats.dart';
 
+/// What a database holds, as History counts it, plus the raw row totals that
+/// prove one copy matches another.
+class DatabaseCounts {
+  const DatabaseCounts({
+    required this.rideRows,
+    required this.rides,
+    required this.trips,
+    required this.points,
+    required this.lastRide,
+  });
+
+  /// Every ride row, trip stints included.
+  final int rideRows;
+
+  /// Standalone rides only, the way History lists them.
+  final int rides;
+  final int trips;
+  final int points;
+
+  /// Start of the newest ride, or null when there are none.
+  final DateTime? lastRide;
+
+  bool sameRowsAs(DatabaseCounts other) =>
+      rideRows == other.rideRows &&
+      trips == other.trips &&
+      points == other.points;
+}
+
 /// Single owner of the Isar instance for the whole app.
 ///
 /// Call [open] once at startup (before any query). Everything else funnels
@@ -16,6 +44,8 @@ class DatabaseService {
 
   /// App-wide shared instance.
   static final DatabaseService instance = DatabaseService._();
+
+  static const _schemas = [RideSchema, TrackPointSchema, TripSchema];
 
   Isar? _isar;
 
@@ -36,12 +66,39 @@ class DatabaseService {
 
     final dir = await getApplicationDocumentsDirectory();
     final db = await Isar.open(
-      [RideSchema, TrackPointSchema, TripSchema],
+      _schemas,
       directory: dir.path,
     );
     _isar = db;
     return db;
   }
+
+  Future<DatabaseCounts> counts() => _countsOf(isar);
+
+  /// Opens the database file `<name>.isar` in [directory], counts it, and closes
+  /// it again. Throws when it is not a database this app can read. Never pass the
+  /// live one.
+  static Future<DatabaseCounts> countsIn(String directory, String name) async {
+    final db = await Isar.open(_schemas,
+        directory: directory, name: name, inspector: false);
+    try {
+      return await _countsOf(db);
+    } finally {
+      await db.close();
+    }
+  }
+
+  static Future<DatabaseCounts> _countsOf(Isar db) async => DatabaseCounts(
+        rideRows: await db.rides.count(),
+        rides: await db.rides.filter().tripIdIsNull().count(),
+        trips: await db.trips.count(),
+        points: await db.trackPoints.count(),
+        lastRide: await db.rides.where().startTimeProperty().max(),
+      );
+
+  /// How many rides, stints included, started after [when].
+  Future<int> countRidesSince(DateTime when) =>
+      isar.rides.filter().startTimeGreaterThan(when).count();
 
   // --- Mutation helpers ----------------------------------------------------
 

@@ -4,8 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/history_providers.dart';
 import '../providers/pip_providers.dart';
 import '../providers/settings_providers.dart';
+import '../core/date_format.dart';
+import '../data/database_service.dart';
+import '../services/backup_service.dart';
 import '../services/geocode_backfill.dart';
 import '../services/rides_csv_export.dart';
+import '../services/settings_service.dart';
 import '../theme/app_theme.dart';
 import 'hairline_row.dart';
 import 'theme_picker_sheet.dart';
@@ -141,6 +145,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
 
           const SectionLabel(label: 'Data', rule: false),
+          const _BackupTiles(),
           const _ExportRidesTile(),
           const _RelabelPlacesTile(),
 
@@ -169,6 +174,190 @@ String _aboutLine(String? version) => version == null
 // every other setting now, opening `showThemePickerSheet` — see
 // `theme_picker_sheet.dart` for why the inline three-up control had to go and why
 // the sheet has no preview.
+
+enum _BackupJob { backUp, restore, undo }
+
+/// Full backup, restore, and, after a restore, the way back out of it.
+class _BackupTiles extends StatefulWidget {
+  const _BackupTiles();
+
+  @override
+  State<_BackupTiles> createState() => _BackupTilesState();
+}
+
+class _BackupTilesState extends State<_BackupTiles> {
+  _BackupJob? _running;
+  DateTime? _lastBackup;
+  bool _canUndo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final last = await SettingsService.instance.loadLastBackup();
+    var undo = false;
+    try {
+      undo = await BackupService.canUndo();
+    } catch (_) {
+      // No storage to ask: there is nothing to undo either.
+    }
+    if (mounted) {
+      setState(() {
+        _lastBackup = last;
+        _canUndo = undo;
+      });
+    }
+  }
+
+  /// Runs one job at a time, and shows whatever it returns or throws.
+  Future<void> _run(_BackupJob job, Future<String?> Function() work) async {
+    if (_running != null) return;
+    setState(() => _running = job);
+    String? message;
+    try {
+      message = await work();
+    } on BackupException catch (e) {
+      message = e.message;
+    } catch (e) {
+      message = switch (job) {
+        _BackupJob.backUp => 'Could not save the backup: $e',
+        _ => 'Could not restore. Nothing was changed: $e',
+      };
+    }
+    if (!mounted) return;
+    setState(() => _running = null);
+    if (message != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<String?> _backUp() async {
+    final counts = await BackupService.backUp();
+    if (counts == null) return null;
+    await _load();
+    return 'Backed up ${_holdings(counts)}.';
+  }
+
+  Future<String?> _restore() async {
+    final info = await BackupService.pickAndCheck();
+    if (info == null) return null;
+    final newer =
+        await DatabaseService.instance.countRidesSince(info.createdAt);
+    final last = info.counts.lastRide;
+    final go = await _confirm(
+      title: 'Replace everything with this backup?',
+      body: 'It has ${_holdings(info.counts)}'
+          '${last == null ? '' : ', the last on ${_date(last)}'}.\n\n'
+          'It replaces everything on this phone.'
+          '${newer == 0 ? '' : ' ${_count(newer, 'ride')} recorded since the '
+              'backup will be removed.'}\n\n'
+          'You can undo this from Settings. The app will restart.',
+      action: 'Replace',
+    );
+    if (!go) {
+      await BackupService.discardChecked();
+      return null;
+    }
+    await BackupService.restoreChecked();
+    return null;
+  }
+
+  Future<String?> _undo() async {
+    final go = await _confirm(
+      title: 'Undo the last restore?',
+      body: 'This brings back what was on this phone before it. Rides recorded '
+          'since then are set aside, and undoing again brings them back. The app '
+          'will restart.',
+      action: 'Undo restore',
+    );
+    if (go) await BackupService.undoRestore();
+    return null;
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String body,
+    required String action,
+  }) async {
+    if (!mounted) return false;
+    final cx = AppColors.of(context);
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            backgroundColor: cx.surfaceRaised,
+            scrollable: true,
+            title: Text(title, style: TextStyle(color: cx.textBright)),
+            content: Text(body, style: TextStyle(color: cx.textDim)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(false),
+                child: Text('Cancel', style: TextStyle(color: cx.textBright)),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(true),
+                child: Text(action, style: TextStyle(color: cx.dangerInk)),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  static String _count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
+
+  static String _holdings(DatabaseCounts c) =>
+      '${_count(c.rides, 'ride')} and ${_count(c.trips, 'trip')}';
+
+  static String _date(DateTime t) {
+    final d = t.toLocal();
+    return '${shortMonth(d.month)} ${d.day}, ${d.year}';
+  }
+
+  Widget _trailing(_BackupJob job, IconData icon, AppPalette cx) =>
+      _running == job
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child:
+                  CircularProgressIndicator(strokeWidth: 2, color: cx.accentInk),
+            )
+          : Icon(icon, color: cx.textDim, size: 20);
+
+  @override
+  Widget build(BuildContext context) {
+    final cx = AppColors.of(context);
+    final last = _lastBackup;
+    return Column(
+      children: [
+        _SettingsTile(
+          title: 'Back up everything',
+          subtitle: 'Every ride, trip and GPS track in one file. '
+              '${last == null ? 'Never backed up.' : 'Last backup ${_date(last)}.'}',
+          trailing: _trailing(_BackupJob.backUp, Icons.backup_outlined, cx),
+          onTap: () => _run(_BackupJob.backUp, _backUp),
+        ),
+        _SettingsTile(
+          title: 'Restore from a backup',
+          subtitle: 'Replaces the rides and trips on this phone. You see what is '
+              'in the file first.',
+          trailing: _trailing(_BackupJob.restore, Icons.restore, cx),
+          onTap: () => _run(_BackupJob.restore, _restore),
+        ),
+        if (_canUndo)
+          _SettingsTile(
+            title: 'Undo the last restore',
+            subtitle: 'Brings back what was here before it.',
+            trailing: _trailing(_BackupJob.undo, Icons.undo, cx),
+            onTap: () => _run(_BackupJob.undo, _undo),
+          ),
+      ],
+    );
+  }
+}
 
 /// "Export all rides" — the whole history as one CSV (F32's Data group).
 class _ExportRidesTile extends ConsumerStatefulWidget {
@@ -205,7 +394,7 @@ class _ExportRidesTileState extends ConsumerState<_ExportRidesTile> {
     final cx = AppColors.of(context);
     return _SettingsTile(
       title: 'Export all rides',
-      subtitle: 'One CSV of every ride’s stats, for a spreadsheet or a backup. '
+      subtitle: 'One CSV of every ride’s stats, for a spreadsheet. '
           'Full GPS tracks export per ride, from the ride itself.',
       trailing: _busy
           ? SizedBox(

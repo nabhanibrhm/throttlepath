@@ -27,6 +27,7 @@ class SettingsService {
   static const _shareScrimFileName = 'share_scrim.txt';
   static const _shareBasemapFileName = 'share_map.txt';
   static const _ttffSamplesFileName = 'gnss_ttff.txt';
+  static const _lastBackupFileName = 'last_backup.txt';
 
   Future<File> _resolveNamed(String name) async {
     final dir = await getApplicationSupportDirectory();
@@ -163,6 +164,13 @@ class SettingsService {
   /// lost sample costs the median a little accuracy and nothing else.
   Future<void> saveTtffSamples(List<int> samples) =>
       _saveTag(_ttffSamplesFileName, samples.join(','));
+
+  /// When the rider last saved a full backup, or null if never.
+  Future<DateTime?> loadLastBackup() =>
+      _loadTag(_lastBackupFileName, DateTime.tryParse, null);
+
+  Future<void> saveLastBackup(DateTime when) =>
+      _saveTag(_lastBackupFileName, when.toIso8601String());
 
   /// An unparseable entry is dropped rather than failing the whole list — a
   /// truncated write should cost one sample, not the history.

@@ -139,6 +139,8 @@ void main() {
         'Live speed',
         'Start countdown',
         'Keep screen on',
+        'Back up everything',
+        'Restore from a backup',
         'Export all rides',
         'Refresh place names',
       ]) {
