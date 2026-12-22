@@ -13,10 +13,13 @@ import '../providers/history_providers.dart';
 import '../providers/home_providers.dart';
 import '../providers/settings_providers.dart';
 import '../providers/stats_providers.dart';
+import '../data/database_service.dart';
+import '../data/models/track_point.dart';
 import '../providers/tracking_providers.dart';
 import '../services/permission_service.dart';
 import '../services/tracking_service.dart' show LiveTelemetry;
 import '../theme/app_theme.dart';
+import 'maps_directions_sheet.dart';
 import 'ride_summary_screen.dart';
 import 'record_backdrops.dart';
 import 'telemetry_sheet.dart';
@@ -186,6 +189,22 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
     }
   }
 
+  /// Offers the way back along the ride in progress. Recording carries on.
+  ///
+  /// Reads the saved track, not the live `state.route`: that buffer starts over
+  /// if the app was restarted mid-ride, and the way back has to reach the true
+  /// start.
+  Future<void> _wayBack() async {
+    final rideId = ref.read(trackingControllerProvider).telemetry?.rideId;
+    if (rideId == null) return;
+    final track = segmentTrackPoints(
+        await DatabaseService.instance.getTrackPointsForRide(rideId));
+    if (!mounted) return;
+    await showMapsDirections(context, live: true, path: [
+      for (final p in track.points) LatLng(p.latitude, p.longitude),
+    ]);
+  }
+
   /// Whether the screen is currently being held awake by us, so the plugin is
   /// only called on an actual change rather than every rebuild.
   bool _wakelockHeld = false;
@@ -286,16 +305,20 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Recenter is now the *only* floating control (F7): the backdrop
-                // switcher moved into the sheet, so nothing else competes with
-                // it for the same visual language.
+                // The map's own controls (F7): recentre, plus the way back once
+                // there is a ride to go back along. The backdrop switcher lives
+                // in the sheet.
                 if (view == RecordView.map)
                   Padding(
                     padding:
                         const EdgeInsets.only(left: 16, right: 16, bottom: 12),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: _LocateButton(busy: _locating, onTap: _locateMe),
+                    child: Row(
+                      children: [
+                        if (state.isTracking && state.route.length >= 2)
+                          _WayBackButton(onTap: _wayBack),
+                        const Spacer(),
+                        _LocateButton(busy: _locating, onTap: _locateMe),
+                      ],
                     ),
                   ),
                 TelemetrySheet(
@@ -779,6 +802,45 @@ class _LocateButton extends StatelessWidget {
                     : Icon(Icons.my_location, color: cx.accentInk),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the way back in Google Maps. Labelled, unlike recentre, because no icon
+/// says this on its own and it is wanted when the rider is already lost.
+class _WayBackButton extends StatelessWidget {
+  const _WayBackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cx = AppColors.of(context);
+    final radius = BorderRadius.circular(16);
+    return Material(
+      color: cx.surface.withValues(alpha: 0.9),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: cx.accentInk.withValues(alpha: 0.55)),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.u_turn_left, color: cx.accentInk),
+              const SizedBox(width: 8),
+              Text('Way back',
+                  style: TextStyle(
+                      color: cx.textBright, fontWeight: FontWeight.w700)),
+            ],
           ),
         ),
       ),

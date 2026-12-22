@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../core/date_format.dart';
 import '../core/duration_format.dart';
@@ -18,6 +19,7 @@ import '../services/geocode_backfill.dart';
 import '../theme/app_theme.dart';
 import 'chart_frame.dart';
 import 'detail_app_bar.dart';
+import 'maps_directions_sheet.dart';
 import 'elevation_speed_chart.dart';
 import 'lean_chart.dart';
 import 'no_track_notice.dart';
@@ -96,6 +98,14 @@ class _RideDetailScreenState extends ConsumerState<RideDetailScreen> {
     );
   }
 
+  void _openInMaps() {
+    final track = ref.read(rideTrackProvider(widget.ride.id)).valueOrNull;
+    if (track == null) return;
+    showMapsDirections(context, path: [
+      for (final p in track.points) LatLng(p.latitude, p.longitude),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cx = AppColors.of(context);
@@ -111,6 +121,17 @@ class _RideDetailScreenState extends ConsumerState<RideDetailScreen> {
         busy: _sharing,
         onShare: trackAsync.hasValue ? _share : null,
         shareTooltip: 'Share ride',
+        onMenuSelected: (v) {
+          if (v == 'maps') _openInMaps();
+        },
+        menuItems: [
+          if (trackAsync.valueOrNull?.points.isNotEmpty == true)
+            const DetailMenuItem(
+              value: 'maps',
+              icon: Icons.directions,
+              label: 'Open in Google Maps',
+            ),
+        ],
       ),
       body: Column(
         children: [

@@ -15,6 +15,7 @@ import '../providers/settings_providers.dart';
 import '../providers/tracking_providers.dart';
 import '../theme/app_theme.dart';
 import 'detail_app_bar.dart';
+import 'maps_directions_sheet.dart';
 import 'no_track_notice.dart';
 import 'place_route_label.dart';
 import 'rename_dialog.dart';
@@ -140,6 +141,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     );
   }
 
+  void _openInMaps() {
+    final stintTracks = ref.read(tripStintsProvider(widget.trip.id)).valueOrNull;
+    if (stintTracks == null) return;
+    showMapsDirections(context, path: [
+      for (final st in stintTracks)
+        for (final p in st.track) LatLng(p.latitude, p.longitude),
+    ]);
+  }
+
   void _invalidateHistory() {
     ref.invalidate(rideHistoryProvider);
     ref.invalidate(openTripsProvider);
@@ -254,6 +264,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         shareTooltip: 'Share trip',
         onMenuSelected: (v) {
           switch (v) {
+            case 'maps':
+              _openInMaps();
             case 'continue':
               _continue();
             case 'finish':
@@ -263,6 +275,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           }
         },
         menuItems: [
+          if (canShare)
+            const DetailMenuItem(
+              value: 'maps',
+              icon: Icons.directions,
+              label: 'Open in Google Maps',
+            ),
           if (_isOpen) ...[
             const DetailMenuItem(
               value: 'continue',

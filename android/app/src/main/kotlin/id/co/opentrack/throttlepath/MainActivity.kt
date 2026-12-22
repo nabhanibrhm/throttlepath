@@ -44,6 +44,7 @@ class MainActivity : FlutterActivity() {
                     "saveToGallery" -> handleSaveToGallery(call.argument("filePath"), result)
                     "shareFile" -> handleShareFile(call.argument("filePath"),
                         call.argument("mimeType"), call.argument("title"), result)
+                    "openMaps" -> handleOpenMaps(call.argument("url"), result)
                     else -> result.notImplemented()
                 }
             }
@@ -148,6 +149,29 @@ class MainActivity : FlutterActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(send, "Share ride"))
+    }
+
+    /**
+     * Opens a Google Maps link in the Maps app, or in whatever handles web links
+     * when Maps is missing or disabled.
+     */
+    private fun handleOpenMaps(url: String?, result: MethodChannel.Result) {
+        if (url.isNullOrEmpty()) {
+            result.error("no_url", "url is required", null)
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        try {
+            startActivity(Intent(view).setPackage("com.google.android.apps.maps"))
+            result.success(null)
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(view)
+                result.success(null)
+            } catch (e: ActivityNotFoundException) {
+                result.error("no_target", "Nothing on this device can open maps", null)
+            }
+        }
     }
 
     /**
