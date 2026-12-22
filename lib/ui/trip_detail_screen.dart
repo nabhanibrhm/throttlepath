@@ -35,6 +35,53 @@ const _stintColors = <Color>[
 
 Color _stintColor(int i) => _stintColors[i % _stintColors.length];
 
+/// Near-black casing that keeps every stint hue readable on either basemap.
+const _stintOutline = Color(0xFF0A0A0A);
+
+/// Numbered marker tying a stint's start on the map to its row in the list: a
+/// surface-filled disc ringed in the stint's colour.
+@visibleForTesting
+class StintBadge extends StatelessWidget {
+  const StintBadge({super.key, required this.index});
+
+  /// Zero-based stint index. The badge reads `index + 1`, like the list.
+  final int index;
+
+  static const double size = 26;
+
+  @override
+  Widget build(BuildContext context) {
+    final cx = AppColors.of(context);
+    final number = index + 1;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: cx.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: _stintColor(index), width: 2.5),
+      ),
+      // The disc never grows, so the number ignores text scaling and shrinks
+      // rather than overflows if it is ever too wide.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '$number',
+          maxLines: 1,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            color: cx.textBright,
+            fontSize: number < 10 ? 13 : 11,
+            height: 1,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Detail view for a whole trip: every stint drawn on one map (each its own hue),
 /// combined stats, and the ordered list of stints (tap one to open it as a ride).
 /// Open trips can be continued or finished here; finished trips can be reopened.
@@ -243,7 +290,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         error: (e, _) => Center(
           child: Text('Could not load trip:\n$e',
               textAlign: TextAlign.center,
-              style: TextStyle(color: cx.dangerInk)),
+              style: TextStyle(color: cx.textBright)),
         ),
         data: (stintTracks) {
           final stats =
@@ -309,8 +356,9 @@ class _OpenBadge extends StatelessWidget {
   }
 }
 
-/// The combined route map: each stint its own colored polyline, a start dot, an
-/// end dot, and neutral turnaround dots at the joins between stints.
+/// The combined route map: each stint its own outlined, colored polyline with a
+/// numbered badge at its start, a finish dot, and neutral turnaround dots at the
+/// joins between stints.
 class _TripMap extends StatelessWidget {
   const _TripMap({required this.stintTracks});
 
@@ -397,16 +445,24 @@ class _TripMap extends StatelessWidget {
         if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
         MarkerLayer(
           markers: [
-            for (final t in turnarounds) _dot(t, cx.textDim, 12),
-            _dot(start, cx.accent, 18),
-            _dot(end, cx.danger, 18),
+            for (final t in turnarounds) _dot(t, cx.textDim, cx.onAccent, 12),
+            _dot(end, cx.accent, cx.onAccent, 18),
+            // Last, so a badge is never buried and later stints sit on top.
+            for (var i = 0; i < stintLatLngs.length; i++)
+              if (stintLatLngs[i].isNotEmpty)
+                Marker(
+                  point: stintLatLngs[i].first,
+                  width: StintBadge.size,
+                  height: StintBadge.size,
+                  child: StintBadge(index: i),
+                ),
           ],
         ),
       ],
     );
   }
 
-  Marker _dot(LatLng point, Color color, double size) => Marker(
+  Marker _dot(LatLng point, Color color, Color outline, double size) => Marker(
         point: point,
         width: size,
         height: size,
@@ -414,7 +470,7 @@ class _TripMap extends StatelessWidget {
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.black, width: 2.5),
+            border: Border.all(color: outline, width: 2.5),
             boxShadow: [
               BoxShadow(
                 color: color.withValues(alpha: 0.5),
@@ -494,6 +550,7 @@ class _TripSummaryPanel extends StatelessWidget {
                 value: unit.speed(stats.maxSpeedKmh).toStringAsFixed(1),
                 unit: unit.speedLabel,
                 color: cx.peak,
+                weight: FontWeight.w800,
               ),
             ],
           ),
@@ -514,7 +571,7 @@ class _TripSummaryPanel extends StatelessWidget {
   }
 }
 
-/// Ordered stint rows, each a small card colored to match its map polyline;
+/// Ordered stint rows, each a small card badged to match its map polyline;
 /// tapping one opens that stint as a normal ride.
 class _StintList extends StatelessWidget {
   const _StintList({
@@ -587,14 +644,8 @@ class _StintRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: _stintColor(index),
-                  shape: BoxShape.circle,
-                ),
-              ),
+              // 'STINT n' beside it already says the number.
+              ExcludeSemantics(child: StintBadge(index: index)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -682,12 +733,14 @@ class _Stat extends StatelessWidget {
     required this.value,
     this.unit = '',
     this.color,
+    this.weight = FontWeight.w700,
   });
 
   final String label;
   final String value;
   final String unit;
   final Color? color;
+  final FontWeight weight;
 
   @override
   Widget build(BuildContext context) {
@@ -707,7 +760,7 @@ class _Stat extends StatelessWidget {
                 style: TextStyle(
                   color: color ?? cx.textBright,
                   fontSize: 24,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: weight,
                   fontFeatures: kTabularFigures,
                 ),
               ),

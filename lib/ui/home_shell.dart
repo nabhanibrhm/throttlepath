@@ -93,8 +93,8 @@ class _TabSpec {
   final String label;
 }
 
-/// Prototype bottom nav: a 68px bar with a hairline top border, amber for the
-/// active tab and dim grey for the rest.
+/// Prototype bottom nav: a 68px bar with a hairline top border, accent ink for
+/// the active tab and dim grey for the rest.
 class _BottomNav extends StatelessWidget {
   const _BottomNav({
     required this.tabs,

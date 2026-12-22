@@ -363,7 +363,7 @@ class _LeanDialPainter extends CustomPainter {
   /// as a mark *on the scale*, not as a second needle from the hub.
   ///
   /// It deliberately overshoots the rim. The max is usually close to the current
-  /// lean, which is exactly where the bands are lit at full strength — an amber
+  /// lean, which is exactly where the bands are lit at full strength — an accent
   /// mark confined to the track would vanish into them. The tail that protrudes
   /// onto bare canvas is what keeps it findable, and the dark casing under it
   /// separates it from a lit band even where the two do overlap.

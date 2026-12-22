@@ -253,7 +253,7 @@ void main() {
     expect(find.text('THIS WEEK'), findsNothing);
     expect(find.text('km this week'), findsOneWidget);
     // Rides, moving time and the delta are one line now, not two plus an arrow.
-    expect(find.text('3 rides · 3h 30m moving · +11% vs last week'),
+    expect(find.text('3 rides · 3h 30m moving · ▲ +11% vs last week'),
         findsOneWidget);
   });
 

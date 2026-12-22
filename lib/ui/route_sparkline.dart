@@ -23,7 +23,7 @@ class RouteSparkline extends StatelessWidget {
   final List<double>? blob;
   final double height;
 
-  /// Line colour; defaults to the palette's amber ink.
+  /// Line colour; defaults to the palette's accent ink.
   final Color? color;
   final double strokeWidth;
 

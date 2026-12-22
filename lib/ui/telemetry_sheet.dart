@@ -655,8 +655,10 @@ class _ReferenceStats extends StatelessWidget {
       fontWeight: FontWeight.w700,
       fontFeatures: kTabularFigures,
     );
-    final peakStyle =
-        valueStyle.copyWith(color: dimmed ? cx.textDim : cx.peak);
+    final peakStyle = valueStyle.copyWith(
+      color: dimmed ? cx.textDim : cx.peak,
+      fontWeight: FontWeight.w800,
+    );
     return Text.rich(
       TextSpan(
         children: [
@@ -847,6 +849,10 @@ class _GpsReadinessRowState extends State<_GpsReadinessRow>
           ? (cx.positiveInk, 'GPS ready · ±${accuracy.round()} m')
           : (cx.positiveInk, 'Location on — GPS locks at start'),
     };
+    // Ready and blocked share an ink, so the dot's shape tells them apart:
+    // hollow means a ride started now would record nothing.
+    final blocked = _state == _GpsReadiness.servicesOff ||
+        _state == _GpsReadiness.permissionNeeded;
     return Row(
       // Hugs its content: it shares a line with the week total now, so it takes
       // the width it needs and leaves the rest rather than centring in it.
@@ -855,7 +861,11 @@ class _GpsReadinessRowState extends State<_GpsReadinessRow>
         Container(
           width: 7,
           height: 7,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+            color: blocked ? null : color,
+            border: blocked ? Border.all(color: color, width: 1.5) : null,
+            shape: BoxShape.circle,
+          ),
         ),
         const SizedBox(width: 7),
         Flexible(

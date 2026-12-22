@@ -72,7 +72,8 @@ dev_dependencies:
 #   Regenerate with:  dart run flutter_launcher_icons
 # Adaptive icon = the transparent amber path mark over the brand near-black. Both
 # source PNGs are derived from the same artwork, snapped to the brand amber
-# (#FFB22C) so the launcher, the share card and the UI accent all agree.
+# (#FFB22C). Only the launcher still shows that amber: the app is black and white
+# and tints the mark wherever it draws it.
 flutter_launcher_icons:
   android: true
   ios: false

@@ -170,7 +170,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             child: Text(
               'Could not load rides:\n$e',
               textAlign: TextAlign.center,
-              style: TextStyle(color: cx.dangerInk),
+              style: TextStyle(color: cx.textBright),
             ),
           ),
         ),
@@ -691,7 +691,7 @@ class _EmptyState extends StatelessWidget {
 
 // --- Cards -------------------------------------------------------------------
 
-/// Banner card for an open (continuable) trip: an amber-accented summary of the
+/// Banner card for an open (continuable) trip: an accent-outlined summary of the
 /// stints so far with a Continue button that resumes the trip on the Record tab.
 class _OpenTripCard extends StatelessWidget {
   const _OpenTripCard({
@@ -794,8 +794,8 @@ class _OpenTripCard extends StatelessWidget {
 /// The distance every row is read by, right-aligned inside a fixed column so the
 /// figures line up down the list (spec 6.3).
 ///
-/// Neutral, not amber: with one of these on every row the amber stopped pointing
-/// at anything (G2). The screen's single accent is the week total up top.
+/// Neutral, not accented: with one of these on every row the accent stopped
+/// pointing at anything (G2). The screen's single accent is the week total up top.
 class _DistanceBlock extends StatelessWidget {
   const _DistanceBlock({
     required this.meters,
@@ -1032,7 +1032,7 @@ class _TripRowState extends State<_TripRow> {
                   children: [
                     Row(
                       children: [
-                        // The one amber thing in the row, and the only thing
+                        // The one accented thing in the row, and the only thing
                         // that has to survive at a glance: this entry is not a
                         // ride, it is several.
                         Text(
@@ -1253,7 +1253,7 @@ class _MetricsLine extends StatelessWidget {
   }
 }
 
-/// [text] with every occurrence of [query] picked out in amber.
+/// [text] with every occurrence of [query] picked out in heavy, underlined ink.
 ///
 /// Search that returns rows without saying *why* they matched makes the rider
 /// re-read each one; highlighting answers it at a glance.
@@ -1286,7 +1286,14 @@ class _Highlighted extends StatelessWidget {
       if (hit > i) spans.add(TextSpan(text: text.substring(i, hit)));
       spans.add(TextSpan(
         text: text.substring(hit, hit + query.length),
-        style: TextStyle(color: cx.accentInk, fontWeight: FontWeight.w800),
+        // The underline carries the match: the ink is the same colour as a
+        // ride's title, and weight alone is a small step from semibold.
+        style: TextStyle(
+          color: cx.accentInk,
+          fontWeight: FontWeight.w800,
+          decoration: TextDecoration.underline,
+          decorationColor: cx.accentInk,
+        ),
       ));
       i = hit + query.length;
     }

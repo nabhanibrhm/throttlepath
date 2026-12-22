@@ -217,7 +217,7 @@ class _TrackingMapScreenState extends ConsumerState<TrackingMapScreen> {
       ..showSnackBar(
         SnackBar(
           backgroundColor: cx.surface,
-          content: Text(message, style: TextStyle(color: cx.dangerInk)),
+          content: Text(message, style: TextStyle(color: cx.textBright)),
         ),
       );
   }
@@ -502,7 +502,8 @@ class _RiderDot extends StatelessWidget {
       decoration: BoxDecoration(
         color: cx.accent,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.black, width: 3),
+        // Separates the dot from the accent trail it sits on, in both themes.
+        border: Border.all(color: cx.onAccent, width: 3),
         boxShadow: [
           BoxShadow(
             color: cx.accent.withValues(alpha: 0.6),
@@ -622,8 +623,8 @@ class _BannerText extends StatelessWidget {
   }
 }
 
-/// A banner action. Amber as *ink*, never as a fill: the Record screen gets one
-/// amber fill and it belongs to START.
+/// A banner action. The accent as *ink*, never as a fill: the Record screen gets
+/// one accent fill and it belongs to START.
 class _BannerAction extends StatelessWidget {
   const _BannerAction({
     required this.label,

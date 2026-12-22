@@ -170,7 +170,6 @@ Future<void> showShareFlow(
               : request.action == _ShareAction.gallery
                   ? "Couldn't save the image. Try again."
                   : "Couldn't share this $subject. Try again.",
-          isError: true,
         );
       }
     } finally {
@@ -561,7 +560,9 @@ class _Preview extends StatelessWidget {
       child: Center(
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF0A0A0A),
+            // Grey stands in for "whatever you drop it on" when the card is
+            // transparent; on black the backdrop switch would look dead.
+            color: scrim ? const Color(0xFF000000) : const Color(0xFF4A4A4A),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: cx.border),
           ),
@@ -695,16 +696,14 @@ class _DestinationTile extends StatelessWidget {
   }
 }
 
-void _showMessage(BuildContext context, String message,
-    {bool isError = false}) {
+void _showMessage(BuildContext context, String message) {
   final cx = AppColors.of(context);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
         backgroundColor: cx.surface,
-        content: Text(message,
-            style: TextStyle(color: isError ? cx.dangerInk : cx.textBright)),
+        content: Text(message, style: TextStyle(color: cx.textBright)),
       ),
     );
 }

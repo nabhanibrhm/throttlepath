@@ -13,8 +13,8 @@ import 'chart_math.dart';
 /// with the **speed** line laid over it. Gives the speed data physical context —
 /// you can see speed bleed off on a climb and peak on a descent.
 ///
-/// Each axis is coloured to its series (F28): the left ticks are amber like the
-/// speed line, the right ticks teal like the elevation fill. Two unlabelled
+/// Each axis is coloured to its series (F28): the left ticks take the accent like
+/// the speed line, the right ticks are dim like the elevation fill. Two unlabelled
 /// columns of numbers on either side of a two-series chart is a puzzle; colour
 /// answers it without spending a word.
 ///
@@ -167,12 +167,12 @@ class _ElevationSpeedChartState extends State<ElevationSpeedChart> {
             isCurved: true,
             curveSmoothness: 0.2,
             preventCurveOverShooting: true,
-            color: cx.positive.withValues(alpha: 0.85),
+            color: cx.textDim.withValues(alpha: 0.85),
             barWidth: 1.5,
             dotData: const FlDotData(show: false),
             belowBarData: BarAreaData(
               show: true,
-              color: cx.positive.withValues(alpha: 0.20),
+              color: cx.textDim.withValues(alpha: 0.20),
             ),
           ),
         );
@@ -220,7 +220,7 @@ class _ElevationSpeedChartState extends State<ElevationSpeedChart> {
               ),
               const SizedBox(width: 12),
               LegendToggle(
-                color: cx.positive,
+                color: cx.textDim,
                 label: 'Elevation (m)',
                 enabled: _showElev,
                 onTap: () => setState(() {
@@ -271,7 +271,7 @@ class _ElevationSpeedChartState extends State<ElevationSpeedChart> {
                           LineTooltipItem(
                             '${eUnplot(s.y).round()} m',
                             TextStyle(
-                              color: cx.positiveInk,
+                              color: cx.textDim,
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
                               fontFeatures: kTabularFigures,
@@ -327,7 +327,7 @@ class _ElevationSpeedChartState extends State<ElevationSpeedChart> {
                       interval: maxY / 2,
                       getTitlesWidget: (v, meta) => Text(
                         eUnplot(v).toStringAsFixed(0),
-                        style: _tick(cx.positiveInk),
+                        style: _tick(cx.textDim),
                       ),
                     ),
                   ),
@@ -356,7 +356,7 @@ class _ElevationSpeedChartState extends State<ElevationSpeedChart> {
                 const SizedBox.shrink(),
               const AxisCaption('TIME INTO RIDE'),
               if (_showElev)
-                AxisCaption('METRES', color: cx.positiveInk)
+                AxisCaption('METRES', color: cx.textDim)
               else
                 const SizedBox.shrink(),
             ],

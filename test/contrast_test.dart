@@ -12,10 +12,10 @@ double _contrast(Color a, Color b) {
   return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
 }
 
-/// The UX audit's headline finding was amber-as-text at 1.9:1 on the light
-/// theme — the distance on every card, unreadable in sunlight. These tests
-/// pin every text token against every ground it can land on, so a palette
-/// tweak can never quietly reintroduce that.
+/// The UX audit's headline finding was a low-contrast accent used as text (1.9:1)
+/// on the light theme — the distance on every card, unreadable in sunlight.
+/// These tests pin every text token against every ground it can land on, so a
+/// palette tweak can never quietly reintroduce that.
 ///
 /// AA body text is 4.5:1. We hold *everything* to it, including the 12sp
 /// tertiary labels, because a rider reads this at arm's length in daylight.
@@ -97,18 +97,70 @@ void main() {
   }
 
   group('colour rules', () {
-    test('raw accent is NOT safe as text on light — this is why accentInk '
-        'exists', () {
-      // Guards the rule rather than the value: if someone "simplifies"
-      // accentInk back to accent, this test explains what breaks.
-      expect(
-        _contrast(AppPalette.light.accent, AppPalette.light.canvas),
-        lessThan(_aa),
-      );
-      expect(
-        _contrast(AppPalette.light.accentInk, AppPalette.light.canvas),
-        greaterThanOrEqualTo(_aa),
-      );
+    test('accent, danger, positive and onAccent differ between themes', () {
+      // These four are per-theme: accent is white on dark and near-black on
+      // light, so a shared value would mean one theme had lost its inversion.
+      expect(AppPalette.dark.accent, isNot(AppPalette.light.accent));
+      expect(AppPalette.dark.danger, isNot(AppPalette.light.danger));
+      expect(AppPalette.dark.positive, isNot(AppPalette.light.positive));
+      expect(AppPalette.dark.onAccent, isNot(AppPalette.light.onAccent));
+    });
+
+    test('all 15 palette values match the pinned table in both themes', () {
+      // Pinned on purpose: a changed hex must be a deliberate edit here too.
+      const expectedDark = <String, Color>{
+        'canvas': Color(0xFF000000),
+        'surface': Color(0xFF111111),
+        'surfaceRaised': Color(0xFF1C1C1C),
+        'border': Color(0xFF2E2E2E),
+        'textBright': Color(0xFFFFFFFF),
+        'textDim': Color(0xFFA3A3A3),
+        'textTertiary': Color(0xFF8C8C8C),
+        'peak': Color(0xFFFFFFFF),
+        'accent': Color(0xFFFFFFFF),
+        'accentInk': Color(0xFFFFFFFF),
+        'danger': Color(0xFFFF4D4D),
+        'dangerInk': Color(0xFFFF6B6B),
+        'positive': Color(0xFFFFFFFF),
+        'positiveInk': Color(0xFFFFFFFF),
+        'onAccent': Color(0xFF000000),
+      };
+      const expectedLight = <String, Color>{
+        'canvas': Color(0xFFFFFFFF),
+        'surface': Color(0xFFF5F5F5),
+        'surfaceRaised': Color(0xFFFFFFFF),
+        'border': Color(0xFFDADADA),
+        'textBright': Color(0xFF0A0A0A),
+        'textDim': Color(0xFF595959),
+        'textTertiary': Color(0xFF6B6B6B),
+        'peak': Color(0xFF0A0A0A),
+        'accent': Color(0xFF0A0A0A),
+        'accentInk': Color(0xFF0A0A0A),
+        'danger': Color(0xFFD92D20),
+        'dangerInk': Color(0xFFC4281C),
+        'positive': Color(0xFF0A0A0A),
+        'positiveInk': Color(0xFF0A0A0A),
+        'onAccent': Color(0xFFFFFFFF),
+      };
+      Map<String, Color> valuesOf(AppPalette p) => {
+            'canvas': p.canvas,
+            'surface': p.surface,
+            'surfaceRaised': p.surfaceRaised,
+            'border': p.border,
+            'textBright': p.textBright,
+            'textDim': p.textDim,
+            'textTertiary': p.textTertiary,
+            'peak': p.peak,
+            'accent': p.accent,
+            'accentInk': p.accentInk,
+            'danger': p.danger,
+            'dangerInk': p.dangerInk,
+            'positive': p.positive,
+            'positiveInk': p.positiveInk,
+            'onAccent': p.onAccent,
+          };
+      expect(valuesOf(AppPalette.dark), expectedDark);
+      expect(valuesOf(AppPalette.light), expectedLight);
     });
 
     test('peak is not red — red means irreversible, nothing else', () {

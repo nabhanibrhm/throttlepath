@@ -69,7 +69,7 @@ class SmoothnessChart extends ConsumerWidget {
           toDisplay(s.aMps2),
           dotPainter: FlDotCirclePainter(
             radius: 2.5,
-            color: s.aMps2 >= 0 ? _accelColor : _brakeColor,
+            color: s.aMps2 >= 0 ? cx.textBright : cx.danger,
           ),
         ),
     ];
@@ -100,7 +100,7 @@ class SmoothnessChart extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              AxisCaption('ACCELERATING ▲', color: _accelInk(cx)),
+              _bandCaption('ACCELERATING', cx.textBright, cx),
               AxisCaption(accelLabel.toUpperCase()),
             ],
           ),
@@ -142,7 +142,7 @@ class SmoothnessChart extends ConsumerWidget {
                           text: '\n${spot.y >= 0 ? '+' : ''}'
                               '${spot.y.toStringAsFixed(1)}',
                           style: TextStyle(
-                            color: cx.textBright,
+                            color: spot.y >= 0 ? cx.textBright : cx.dangerInk,
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
                             fontFeatures: kTabularFigures,
@@ -207,13 +207,14 @@ class SmoothnessChart extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              AxisCaption('BRAKING ▼', color: _brakeInk(cx)),
+              _bandCaption('BRAKING', cx.danger, cx),
               const AxisCaption('TIME INTO RIDE'),
             ],
           ),
           const SizedBox(height: 18),
           _EventLine(
-            color: _accelColor,
+            color: cx.textBright,
+            countColor: cx.textBright,
             title: 'Rapid acceleration',
             detail: 'over ${toDisplay(kHardEventMps2).toStringAsFixed(0)} '
                 '$accelLabel',
@@ -221,7 +222,8 @@ class SmoothnessChart extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           _EventLine(
-            color: _brakeColor,
+            color: cx.danger,
+            countColor: cx.dangerInk,
             title: 'Hard braking',
             detail: 'over ${toDisplay(kHardEventMps2).toStringAsFixed(0)} '
                 '$accelLabel shed',
@@ -246,14 +248,16 @@ class SmoothnessChart extends ConsumerWidget {
     return comparison == null ? '$head.' : '$head, $comparison.';
   }
 
-  static const Color _accelColor = Color(0xFF3B82F6); // blue
-  static const Color _brakeColor = Color(0xFFEF4444); // red
-
-  /// Legible variants of the two band hues for *text*, per the palette's rule
-  /// that a fill colour never goes straight into a `TextStyle`.
-  static Color _accelInk(AppPalette cx) =>
-      cx.isDark ? const Color(0xFF7FB0FF) : const Color(0xFF1D4ED8);
-  static Color _brakeInk(AppPalette cx) => cx.dangerInk;
+  /// A band's name beside a square in that band's series colour. The text stays
+  /// neutral; the square is what ties it to the dots.
+  Widget _bandCaption(String text, Color series, AppPalette cx) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 8, height: 8, color: series),
+          const SizedBox(width: 6),
+          AxisCaption(text, color: cx.textBright),
+        ],
+      );
 
   TextStyle _tick(AppPalette cx) => TextStyle(
         color: cx.textTertiary,
@@ -312,12 +316,14 @@ class _ScoreBadge extends StatelessWidget {
 class _EventLine extends StatelessWidget {
   const _EventLine({
     required this.color,
+    required this.countColor,
     required this.title,
     required this.detail,
     required this.events,
   });
 
   final Color color;
+  final Color countColor;
   final String title;
   final String detail;
   final int events;
@@ -359,7 +365,7 @@ class _EventLine extends StatelessWidget {
         Text(
           '$events',
           style: TextStyle(
-            color: cx.textBright,
+            color: countColor,
             fontSize: 15,
             fontWeight: FontWeight.w800,
             fontFeatures: kTabularFigures,

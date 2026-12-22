@@ -84,7 +84,7 @@ class _SplashScreenState extends State<SplashScreen>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             // The brand mark itself (same asset as the launcher icon and the
-            // share card), tinted to the active theme's amber so it stays
+            // share card), tinted with the active theme's accent ink so it stays
             // legible on the light canvas too.
             Image.asset(
               'assets/icon/logo_foreground.png',
@@ -159,7 +159,7 @@ class _ErrorRetry extends StatelessWidget {
         children: [
           Text(
             'Startup failed',
-            style: TextStyle(color: cx.dangerInk, fontSize: 14),
+            style: TextStyle(color: cx.textBright, fontSize: 14),
           ),
           const SizedBox(height: 6),
           Text(

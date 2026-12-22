@@ -1,14 +1,19 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:throttlepath/core/geo.dart';
 import 'package:throttlepath/core/track_runs.dart';
 import 'package:throttlepath/core/units.dart';
 import 'package:throttlepath/data/models/ride.dart';
 import 'package:throttlepath/data/models/track_point.dart';
+import 'package:throttlepath/services/share_basemap.dart';
 import 'package:throttlepath/theme/app_theme.dart';
 import 'package:throttlepath/ui/share_card.dart';
 
@@ -64,6 +69,9 @@ List<TrackPoint> track({int n = 40}) => [
           ..altitude = 20,
     ];
 
+/// What [rasterise] photographs: the card and nothing around it.
+const cardBoundary = ValueKey('card');
+
 /// The card under loose constraints — which is what both real callers give it
 /// (the composer's `FittedBox`, the capture's overlay). It sizes itself to
 /// [ShareCard.canvasSize], so an overflow here is an overflow in the exported PNG
@@ -74,22 +82,52 @@ Widget host(
   List<TrackPoint> points, {
   List<int> stintStarts = const [],
   bool scrim = true,
+  ShareBasemap? basemap,
+  ThemeData? theme,
 }) =>
     MaterialApp(
-      theme: buildDarkTheme(),
+      theme: theme ?? buildDarkTheme(),
       home: Scaffold(
         body: Center(
-          child: ShareCard(
-            ride: ride,
-            points: points,
-            unit: SpeedUnit.kmh,
-            layout: layout,
-            stintStarts: stintStarts,
-            scrim: scrim,
+          child: RepaintBoundary(
+            key: cardBoundary,
+            child: ShareCard(
+              ride: ride,
+              points: points,
+              unit: SpeedUnit.kmh,
+              layout: layout,
+              stintStarts: stintStarts,
+              scrim: scrim,
+              basemap: basemap,
+            ),
           ),
         ),
       ),
     );
+
+/// Decodes the logo before any card is built. Decoding is real async work, which
+/// never completes on the test's fake clock — without this a raster holds
+/// whatever happened to have loaded.
+Future<void> precacheLogo(WidgetTester t) async {
+  imageCache.clear();
+  imageCache.clearLiveImages();
+  await t.pumpWidget(const SizedBox());
+  await t.runAsync(() =>
+      precacheImage(ShareCard.brandLogo, t.element(find.byType(SizedBox))));
+}
+
+/// The pumped card as pixels, at 1×.
+Future<Uint8List> rasterise(WidgetTester t, ui.ImageByteFormat format) async {
+  final boundary =
+      t.renderObject<RenderRepaintBoundary>(find.byKey(cardBoundary));
+  final bytes = await t.runAsync(() async {
+    final image = await boundary.toImage();
+    final data = await image.toByteData(format: format);
+    image.dispose();
+    return data!.buffer.asUint8List();
+  });
+  return bytes!;
+}
 
 /// The two painters a card is built on — the route and the speed trace. Both are
 /// private, so they are found by the name of their type.
@@ -244,39 +282,63 @@ void main() {
     }
   });
 
-  testWidgets('every caption is the brand amber, on every layout', (t) async {
-    // The labels are the same words on all six styles, so they are the layer that
-    // makes six layouts read as one app's cards — they carry the brand, and are
-    // amber for that reason rather than as decoration. Asserted because a grey
-    // caption is exactly the kind of thing a later pass "restores" for contrast.
+  testWidgets('labels are light grey and the signature recessive, everywhere',
+      (t) async {
+    // The labels are the same words on all six styles, so their colour is part of
+    // what makes six layouts read as one app's cards.
     //
-    // Everything at 11sp or under: the stat labels, the Trace/Speed-map headers,
-    // the colour-scale ends, `RIDE LOG` and the wordmark. Deliberately *not* the
-    // 12sp timestamp, which stays grey as provenance rather than a stat. The
-    // threshold tracks `_labelStyle`; it moved 9 -> 11 when the card's type was
-    // scaled up, and the grey timestamp moved with it to stay just above.
-    const amber = Color(0xFFFFB22C);
+    // Everything at 11sp or under: the stat labels, the Trace header, the
+    // colour-scale ends, `RIDE LOG`, the wordmark and the map credit. The 12sp
+    // dates and durations are checked beside them. The threshold tracks
+    // `_labelStyle`; it moved 9 -> 11 when the card's type was scaled up, and the
+    // timestamp moved with it to stay just above.
+    const white = Color(0xFFFFFFFF);
+    const light = Color(0xFFD4D4D4);
+    const muted = Color(0xFF8C8C8C);
+    final points = track();
+    // No tiles: the credit follows the basemap, not the imagery in it.
+    final basemap = ShareBasemap(
+      zoom: 15,
+      crop: ShareBasemapLoader.cropFor(
+          [for (final p in points) LatLng(p.latitude, p.longitude)], 15),
+      tiles: const [],
+    );
     for (final layout in ShareLayout.values) {
-      await t.pumpWidget(host(layout, makeRide(), track()));
+      await t.pumpWidget(host(layout, makeRide(), points, basemap: basemap));
       await t.pumpAndSettle();
       var captions = 0;
       for (final text in t.widgetList<Text>(find.byType(Text))) {
         final size = text.style?.fontSize;
+        if (size == 12) {
+          expect(text.style?.color, light,
+              reason: '${layout.title} dates itself "${text.data}" in '
+                  '${text.style?.color}');
+        }
         if (size == null || size > 11) continue;
         captions++;
-        expect(text.style?.color, amber,
+        final expected = switch (text.data) {
+          'RIDE LOG' => white,
+          'THROTTLEPATH' => muted,
+          '© OPENSTREETMAP · CARTO' => muted.withValues(alpha: 0.85),
+          _ => light,
+        };
+        expect(text.style?.color, expected,
             reason: '${layout.title} writes "${text.data}" in '
                 '${text.style?.color}');
       }
       expect(captions, greaterThan(0),
           reason: '${layout.title} has no captions to check — the finder has '
               'stopped matching anything');
+      expect(find.text('© OPENSTREETMAP · CARTO'),
+          layout == ShareLayout.trace ? findsNothing : findsOneWidget);
+      expect(t.widget<Image>(find.byType(Image)).color, muted,
+          reason: '${layout.title} leaves the logo its own colour');
     }
   });
 
   testWidgets('no layout paints max speed in danger red', (t) async {
-    // Spec 9.5: red is for the analysis screens, where it means "this is the
-    // extreme". On a card with one amber hero it was a second thing shouting.
+    // Spec 9.5: red is for the analysis screens. On a card with one hero it was
+    // a second thing shouting.
     for (final layout in ShareLayout.values) {
       await t.pumpWidget(host(layout, makeRide(), track()));
       await t.pumpAndSettle();
@@ -409,7 +471,7 @@ void main() {
       return tallest / box.height;
     }
 
-    // Both flavours of the same painter: four cards stroke a flat amber path per
+    // Both flavours of the same painter: four cards stroke a flat white path per
     // run, the Speed card draws every fix-to-fix segment individually. A bridge
     // would be one enormous path in the first and one enormous line in the second.
     for (final layout in const [
@@ -445,12 +507,12 @@ void main() {
       // is the opposite claim, so it breaks the line and stays unmarked.
       //
       // Compared as a packed int, not against a `Color` literal: a `Paint`'s colour
-      // round-trips through float components, so `paint.color == Color(0xFFD8D8D8)`
-      // is false for a paint that is unmistakably 0xFFD8D8D8.
+      // round-trips through float components, so `paint.color == Color(0xFFD4D4D4)`
+      // is false for a paint that is unmistakably 0xFFD4D4D4.
       int greyDots(Finder f) => paintCalls(f)
           .where((c) =>
               c.$1 == #drawCircle &&
-              (c.$2[2] as Paint).color.toARGB32() == 0xFFD8D8D8 &&
+              (c.$2[2] as Paint).color.toARGB32() == 0xFFD4D4D4 &&
               (c.$2[2] as Paint).style == PaintingStyle.fill)
           .length;
 
@@ -554,7 +616,7 @@ void main() {
     });
   });
 
-  testWidgets('a multi-stint trip draws every stint in the one brand colour',
+  testWidgets('a multi-stint trip draws every stint in the one colour',
       (t) async {
     // Inside the app a trip's stints cycle six hues and the Trip screen prints a
     // legend saying which is which. A share card has no legend and is looked at
@@ -592,7 +654,7 @@ void main() {
 
   testWidgets('no text carries a drop shadow, in either backdrop', (t) async {
     // Legibility over an arbitrary photo is the scrim's job now. Glyph shadows
-    // used to do it and did it worse — they thicken 11sp type, muddy the amber,
+    // used to do it and did it worse — they thicken 11sp type, muddy its colour,
     // and could never help the route line, which had nothing behind it either.
     //
     // Worth pinning because a shadow is easy to reintroduce by accident: the card
@@ -612,6 +674,149 @@ void main() {
                   '0x${run.color.toRadixString(16)} with a shadow');
         }
       }
+    }
+  });
+
+  testWidgets('the backdrop is solid black edge to edge, or not there at all',
+      (t) async {
+    const side = 360;
+    // Byte offsets of the four corners and four edge midpoints.
+    final edge = [
+      for (final (x, y) in const [
+        (0, 0),
+        (side - 1, 0),
+        (0, side - 1),
+        (side - 1, side - 1),
+        (side ~/ 2, 0),
+        (0, side ~/ 2),
+        (side - 1, side ~/ 2),
+        (side ~/ 2, side - 1),
+      ])
+        (y * side + x) * 4,
+    ];
+    await precacheLogo(t);
+    for (final layout in ShareLayout.values) {
+      await t.pumpWidget(host(layout, makeRide(), track()));
+      await t.pumpAndSettle();
+      final solid = await rasterise(t, ui.ImageByteFormat.rawRgba);
+      expect(solid.length, side * side * 4);
+      for (final i in edge) {
+        expect(solid.sublist(i, i + 4), [0, 0, 0, 255],
+            reason: '${layout.title} is not black at byte $i');
+      }
+      var seeThrough = 0;
+      for (var i = 3; i < solid.length; i += 4) {
+        if (solid[i] != 255) seeThrough++;
+      }
+      expect(seeThrough, 0,
+          reason: '${layout.title} lets the photo through its backdrop');
+
+      await t.pumpWidget(host(layout, makeRide(), track(), scrim: false));
+      await t.pumpAndSettle();
+      final clear = await rasterise(t, ui.ImageByteFormat.rawRgba);
+      for (final i in edge) {
+        expect(clear[i + 3], 0,
+            reason: '${layout.title} paints a backdrop with the switch off');
+      }
+    }
+  });
+
+  testWidgets('the start marker is hollow and the finish solid white',
+      (t) async {
+    const black = 0xFF000000;
+    const white = 0xFFFFFFFF;
+    for (final layout in ShareLayout.values) {
+      if (layout == ShareLayout.trace) continue; // no map, no markers
+      await t.pumpWidget(host(layout, makeRide(), track()));
+      await t.pumpAndSettle();
+
+      final circles = [
+        for (final (method, args) in paintCalls(fillPainters()))
+          if (method == #drawCircle)
+            (at: args[0] as Offset, paint: args[2] as Paint),
+      ];
+      expect(
+        [for (final c in circles) (c.paint.color.toARGB32(), c.paint.style)],
+        [
+          (black, PaintingStyle.fill), // start: black centre …
+          (white, PaintingStyle.stroke), // … in a white ring
+          (white, PaintingStyle.fill), // finish: solid white …
+          (black, PaintingStyle.stroke), // … outlined
+        ],
+        reason: '${layout.title} marks its ends differently',
+      );
+      expect(circles[1].at, circles[0].at);
+      expect(circles[3].at, circles[2].at);
+      // The track runs north, so the start sits below the finish.
+      expect(circles[0].at.dy, greaterThan(circles[2].at.dy),
+          reason: '${layout.title} has its ends the wrong way round');
+    }
+  });
+
+  testWidgets('every layout exports the same pixels under either app theme',
+      (t) async {
+    await precacheLogo(t);
+    for (final layout in ShareLayout.values) {
+      final exports = <Uint8List>[];
+      for (final theme in [buildDarkTheme(), buildLightTheme()]) {
+        await t.pumpWidget(host(layout, makeRide(), track(),
+            stintStarts: const [14], theme: theme));
+        await t.pumpAndSettle();
+        // Guard the fixture: the theme really changed, and the logo really drew.
+        expect(AppColors.of(t.element(find.byType(ShareCard))).brightness,
+            theme.brightness);
+        expect(t.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+        exports.add(await rasterise(t, ui.ImageByteFormat.png));
+      }
+      expect(listEquals(exports[0], exports[1]), isTrue,
+          reason: '${layout.title} follows the app theme');
+    }
+  });
+
+  testWidgets('only the speed map carries a hue', (t) async {
+    bool neutral(Color color) {
+      final argb = color.toARGB32();
+      final r = (argb >> 16) & 0xFF;
+      return r == (argb >> 8) & 0xFF && r == argb & 0xFF;
+    }
+
+    for (final layout in ShareLayout.values) {
+      if (layout == ShareLayout.speed) continue;
+      // A trip for the turnaround dot, then the lone dot of a one-fix track.
+      for (final (points, stintStarts) in [
+        (track(), const [14]),
+        (track(n: 1), const <int>[]),
+      ]) {
+        await t.pumpWidget(
+            host(layout, makeRide(), points, stintStarts: stintStarts));
+        await t.pumpAndSettle();
+
+        for (final run in textRuns(t)) {
+          expect(neutral(Color(run.color)), isTrue,
+              reason: '${layout.title} writes in '
+                  '0x${run.color.toRadixString(16)}');
+        }
+        for (final (method, args) in paintCalls(fillPainters())) {
+          for (final paint in args.whereType<Paint>()) {
+            expect(neutral(paint.color), isTrue,
+                reason: '${layout.title} calls $method with ${paint.color}');
+          }
+        }
+      }
+    }
+  });
+
+  testWidgets('the speed scale keeps its top label on one line', (t) async {
+    for (final max in [54.0, 128.0]) {
+      await t.pumpWidget(host(ShareLayout.speed, makeRide(max: max), track()));
+      await t.pump();
+      // The hero prints the same number, so take the one in the scale's column.
+      final scale = find.ancestor(
+          of: find.text('0'), matching: find.byType(Column)).first;
+      double height(String s) => t
+          .getSize(find.descendant(of: scale, matching: find.text(s)))
+          .height;
+      expect(height('${max.round()}'), height('0'), reason: '$max wrapped');
     }
   });
 

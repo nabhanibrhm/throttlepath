@@ -149,7 +149,7 @@ void main() {
         ride(start: thisWeek, meters: 11000),
         ride(start: thisWeek.subtract(const Duration(days: 2)), meters: 10000),
       ], now);
-      expect(WeekStrip.deltaText(up), '+10% vs last week');
+      expect(WeekStrip.deltaText(up), '▲ +10% vs last week');
     });
 
     test('an unchanged week says so instead of "+0%"', () {

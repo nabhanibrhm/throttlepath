@@ -1,25 +1,28 @@
 import 'package:flutter/material.dart';
 
-/// ThrottlePath palette — a single four-colour identity (near-white, amber, red,
-/// near-black) drives both themes, matching the design prototype. The
-/// near-white/near-black poles swap between light and dark, while amber (accent)
-/// and red (danger) stay put as the shared accents.
+/// ThrottlePath palette — black, white and gray only, in both themes (dark and
+/// light). Colour is kept for data: route speed, speed zones and trip stints.
+/// Red means only stop, discard, delete and braking.
 ///
-/// Amber reads well as both a *fill* and as text on the near-black canvas, so on
-/// dark the "ink" variant equals the fill. On a light canvas amber vanishes as
-/// text, so light carries a deepened amber "ink" variant for text, icons, and
-/// lines. Widgets read the active set via [AppColors.of].
+/// [accent], [danger], [positive] and [onAccent] differ per theme: on dark an
+/// accent fill is white with black ink on it, on light it is near-black with white
+/// ink on it.
+///
+/// The accent is already the theme's full-contrast extreme (white on black, black
+/// on white), so its "ink" variant is that same colour and clears AA on the canvas
+/// directly. Widgets read the active set via [AppColors.of].
 ///
 /// ## The two colour rules
 ///
 /// 1. **Never put [accent] (or [danger]/[positive]) in a `TextStyle.color`.**
 ///    The bare tokens are *fills*. Text, icons and hairlines use the matching
-///    `…Ink` variant, which is darkened per theme to clear WCAG AA. Amber at
-///    `#FFB22C` on white measures 1.9:1 — unreadable in sunlight, which is the
-///    single worst accessibility failure the UX audit found.
-/// 2. **Red means irreversible, and nothing else.** Stop, Discard, Delete. Peak
-///    and max values use the neutral [peak] token instead — ten red rows in a
-///    list train the eye to ignore red exactly where it must not be ignored.
+///    `…Ink` variant, which is set per theme to clear WCAG AA. Fill and ink are
+///    kept as separate tokens so a filled control's contrast is governed by
+///    [onAccent], not by the ink.
+/// 2. **Red means irreversible, and nothing else.** Stop, discard, delete and
+///    braking. Peak and max values use the neutral [peak] token instead — ten red
+///    rows in a list train the eye to ignore red exactly where it must not be
+///    ignored.
 ///
 /// Every text/background pair below is asserted at ≥ 4.5:1 by
 /// `test/contrast_test.dart`, so this cannot silently regress.
@@ -68,74 +71,73 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// never use it below 12sp, and never for anything a rider must read in motion.
   final Color textTertiary;
 
-  /// Amber — brand accent used as a *fill* (buttons, markers, badges).
+  /// Brand accent used as a *fill* (buttons, markers, badges). White on dark,
+  /// near-black on light.
   final Color accent;
 
-  /// Legible amber for text/icons/lines on [canvas]/[surface].
+  /// Legible accent for text/icons/lines on [canvas]/[surface].
   final Color accentInk;
 
-  /// Red — used as a *fill* (STOP, destructive actions).
+  /// Red — used as a *fill* (STOP, discard, delete, braking).
   final Color danger;
 
   /// Legible red for destructive text/lines.
   final Color dangerInk;
 
-  /// Teal — improvement, moving, "better than last time". A *fill*.
+  /// Improvement, "better than last time". A *fill*. Achromatic, so it matches
+  /// [accent] on each theme.
   final Color positive;
 
-  /// Legible teal for positive text/lines.
+  /// Legible positive text/lines.
   final Color positiveInk;
 
   /// Peak / max values. Deliberately neutral: red is reserved for irreversible
   /// actions, so a max-speed readout must not borrow its alarm.
   final Color peak;
 
-  /// Text/icon colour placed on top of [accent]/[danger]/[positive] fills.
+  /// Text/icon colour placed on top of [accent]/[danger]/[positive] fills: black on
+  /// the white dark fills, white on the near-black light fills.
   final Color onAccent;
 
   bool get isDark => brightness == Brightness.dark;
 
   static const dark = AppPalette(
     brightness: Brightness.dark,
-    canvas: Color(0xFF121212), // app background (prototype frame)
-    surface: Color(0xFF1E1E1E), // cards / sheets
-    surfaceRaised: Color(0xFF232327),
-    border: Color(0xFF303034), // #262626 was ~1.03:1 on surfaceRaised — invisible
-    textBright: Color(0xFFF2F2F0),
-    textDim: Color(0xFF9A9A9A),
-    textTertiary: Color(0xFF8A8A8A),
-    accent: Color(0xFFFFB22C),
-    accentInk: Color(0xFFFFB22C), // amber reads fine as text on near-black
-    danger: Color(0xFFEF4444),
-    dangerInk: Color(0xFFFF6B6B), // #EF4444 only reaches 4.4:1 on `surface`
-    positive: Color(0xFF5FE3C4),
-    positiveInk: Color(0xFF5FE3C4),
-    peak: Color(0xFFE8E4DC), // warm near-white — was danger red
-    onAccent: Color(0xFF1A1200), // near-black ink on amber fills
+    canvas: Color(0xFF000000), // app background: pure black
+    surface: Color(0xFF111111), // cards / sheets
+    surfaceRaised: Color(0xFF1C1C1C),
+    border: Color(0xFF2E2E2E), // hairline; clears the 1.15:1 floor on every surface
+    textBright: Color(0xFFFFFFFF),
+    textDim: Color(0xFFA3A3A3),
+    textTertiary: Color(0xFF8C8C8C), // AA floor on surfaceRaised
+    accent: Color(0xFFFFFFFF), // white fill
+    accentInk: Color(0xFFFFFFFF), // white reads directly as text on black
+    danger: Color(0xFFFF4D4D),
+    dangerInk: Color(0xFFFF6B6B), // brighter red so text clears AA on surfaceRaised
+    positive: Color(0xFFFFFFFF),
+    positiveInk: Color(0xFFFFFFFF),
+    peak: Color(0xFFFFFFFF), // neutral, not red
+    onAccent: Color(0xFF000000), // black ink on white fills
   );
 
   static const light = AppPalette(
     brightness: Brightness.light,
-    canvas: Color(0xFFFAFAF7),
-    surface: Color(0xFFFFFFFF),
+    canvas: Color(0xFFFFFFFF), // app background: pure white
+    surface: Color(0xFFF5F5F5),
     surfaceRaised: Color(0xFFFFFFFF), // white is the ceiling; [border] elevates
-    // Judged by ΔL*, not by WCAG ratio: the ratio formula compresses hard at the
-    // white end, so #E2E2DE's 1.24:1 looked comparable on paper to the dark
-    // theme's 1.43:1 while reading visibly fainter on the phone. In ΔL* it was
-    // 8.4 against dark's 14.5 — barely half the weight. #D4D4CE lands at 13.4,
-    // which is the weight this app already agreed reads as a hairline.
-    border: Color(0xFFD4D4CE),
-    textBright: Color(0xFF1A1A1A),
-    textDim: Color(0xFF6E6E6E),
-    textTertiary: Color(0xFF737373),
-    accent: Color(0xFFFFB22C),
-    accentInk: Color(0xFF965D00), // deep amber — 5.4:1 on white (was 3.9:1)
-    danger: Color(0xFFEF4444),
-    dangerInk: Color(0xFFC92A2A),
-    positive: Color(0xFF5FE3C4),
-    positiveInk: Color(0xFF0E7C63),
-    peak: Color(0xFF2B2620), // warm near-black — was danger red
-    onAccent: Color(0xFF1A1200),
+    // A light hairline that stays visible on white and on surface.
+    border: Color(0xFFDADADA),
+    textBright: Color(0xFF0A0A0A),
+    textDim: Color(0xFF595959),
+    textTertiary: Color(0xFF6B6B6B), // AA floor on surface
+    accent: Color(0xFF0A0A0A), // near-black fill
+    accentInk: Color(0xFF0A0A0A), // near-black reads directly as text on white
+    danger: Color(0xFFD92D20),
+    dangerInk: Color(0xFFC4281C), // deeper red so text clears AA on surface
+    positive: Color(0xFF0A0A0A),
+    positiveInk: Color(0xFF0A0A0A),
+    peak: Color(0xFF0A0A0A), // neutral, not red
+    onAccent: Color(0xFFFFFFFF), // white ink on near-black fills
   );
 
   @override

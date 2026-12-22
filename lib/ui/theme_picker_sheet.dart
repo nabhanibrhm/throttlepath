@@ -103,7 +103,7 @@ class _ThemeOptionRow extends StatelessWidget {
     final cx = AppColors.of(context);
     final t = Theme.of(context).textTheme;
     final label = themeModeLabel(mode);
-    final ink = selected ? cx.accentInk : cx.textBright;
+    final ink = selected ? cx.accentInk : cx.textDim;
     return Semantics(
       button: true,
       selected: selected,

@@ -7,7 +7,7 @@ import '../core/units.dart';
 import '../theme/app_theme.dart';
 import 'chart_math.dart';
 
-/// Speed-vs-distance line chart in the "Hyper" template style: a smooth amber
+/// Speed-vs-distance line chart in the "Hyper" template style: a smooth accent
 /// line over a faint **dashed grid** (both axes), round-interval numeric labels,
 /// no surrounding frame, and haloed dot markers only at the points worth
 /// calling out — the **start**, the **end**, and the **fastest** sample. A

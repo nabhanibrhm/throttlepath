@@ -6,7 +6,7 @@ import '../core/units.dart';
 import '../theme/app_theme.dart';
 
 /// Half-moon analog speedometer for the Record sheet: a 180° track that fills
-/// with amber up to the current speed, a needle at the tip, numbered ticks, and
+/// with the accent up to the current speed, a needle at the tip, numbered ticks, and
 /// the digital readout kept in the middle (the numeral is still the fastest way
 /// to read an exact value — the arc is what makes it glanceable).
 ///

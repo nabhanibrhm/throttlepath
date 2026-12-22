@@ -142,11 +142,11 @@ class _ToolbarButton extends StatelessWidget {
             alignment: Alignment.center,
             child: IconTheme.merge(
               data: IconThemeData(
-                color: selected ? cx.accentInk : cx.textTertiary,
+                color: selected ? cx.accentInk : cx.textDim,
               ),
               child: DefaultTextStyle.merge(
                 style: TextStyle(
-                  color: selected ? cx.accentInk : cx.textTertiary,
+                  color: selected ? cx.accentInk : cx.textDim,
                 ),
                 // The label is announced once, by the Semantics above, as
                 // "Backdrop: Chart" rather than a bare "Chart" with no idea what

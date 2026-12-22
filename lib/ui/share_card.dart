@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -15,14 +14,15 @@ import '../services/share_basemap.dart';
 
 /// The shareable card layouts the rider can pick between before exporting.
 ///
-/// All render on a fully transparent canvas (no background panel) so the sticker
-/// drops cleanly onto a photo/video or saves as a transparent PNG. The one thing
-/// that can be opaque is the optional basemap panel — see [ShareCard.basemap] —
-/// and only inside the box the route already had.
+/// Each renders either on solid black ([ShareCard.scrim], the default) or on a
+/// fully transparent canvas, so the sticker drops cleanly onto a photo/video or
+/// saves as a transparent PNG. On the transparent one the only opaque thing is
+/// the optional basemap panel — see [ShareCard.basemap] — and only inside the box
+/// the route already had.
 ///
-/// **The minimal-look spec assumed an opaque `#0E0E0F` card at 1080×1350.** The
-/// background is still wrong about this app — the canvas is transparent by
-/// design, which is what makes these stickers rather than images.
+/// **The minimal-look spec assumed an opaque card at 1080×1350.** The backdrop
+/// is a switch rather than a given, which is what lets these be stickers as well
+/// as images.
 ///
 /// The aspect ratio is no longer a disagreement. This was 9:16 (360×640 logical,
 /// 1080×1920 exported) on the argument that a Story is 9:16, and that argument
@@ -66,15 +66,16 @@ enum ShareLayout {
 /// (see `captureWidgetToPng`).
 ///
 /// Styled after Strava's share sticker: the route line and stats floating on a
-/// square canvas, in ThrottlePath's amber brand palette. The route is a vector
+/// square canvas, in black and white. The route is a vector
 /// polyline by default — being offline-first, the card has to be able to draw a
 /// ride with no tiles at all — over an optional [basemap] panel when the rider
 /// asks for one and the tiles can be had. No text on it carries
 /// a drop shadow; legibility over a photo is [scrim]'s job, and doing both at once
 /// only thickens small type.
 ///
-/// It's deliberately independent of the app's light/dark theme: the shared image
-/// always uses the dark amber brand look so it reads the same for everyone.
+/// It's deliberately independent of the app's light/dark theme: the colours are
+/// fixed constants, never theme roles, so the shared image reads the same for
+/// everyone. The one hue on any card is the Speed map's [SpeedPalette] ramp.
 /// Speeds and distances still honour the rider's [unit] choice.
 class ShareCard extends StatelessWidget {
   const ShareCard({
@@ -93,12 +94,12 @@ class ShareCard extends StatelessWidget {
   final SpeedUnit unit;
   final ShareLayout layout;
 
-  /// Whether to lay a semi-transparent dark wash over the whole square behind the
-  /// content — see [_scrimColor].
+  /// Whether to paint the whole square solid black, edge to edge, behind the
+  /// content.
   ///
   /// On by default because that is the case the card cannot control: a sticker
   /// dropped onto someone's photo has no idea what is behind it, and white-on-white
-  /// is the one outcome with no recovery. Off gives the original fully transparent
+  /// is the one outcome with no recovery. Off gives the fully transparent
   /// sticker, which looks better over a dark or quiet image and is the rider's call
   /// to make per share.
   final bool scrim;
@@ -106,7 +107,7 @@ class ShareCard extends StatelessWidget {
   /// Indices into [points] where each stint (after the first) begins — set when
   /// this card renders a whole multi-stint trip so the route draws each stint as a
   /// separate polyline instead of one line with false join connectors. All of them
-  /// paint in the brand amber; the card does not colour-code its stints the way
+  /// paint in white; the card does not colour-code its stints the way
   /// the Trip screen does. Empty for a single ride.
   final List<int> stintStarts;
 
@@ -123,8 +124,9 @@ class ShareCard extends StatelessWidget {
   /// one card with no map — it is the card for a ride whose positions went bad.
   bool get _hasMap => layout != ShareLayout.trace;
 
-  /// Bundled brand mark — clean amber speedometer on transparent. Precached
-  /// before capture (the render only waits a couple of frames).
+  /// Bundled brand mark — a flat route stroke on transparent, tinted grey where
+  /// the card draws it. Precached before capture (the render only waits a couple
+  /// of frames).
   static const brandLogo = AssetImage('assets/icon/logo_foreground.png');
 
   /// The sticker's logical canvas, exported at 1080×1080 (`RideShare._pixelRatio`).
@@ -137,69 +139,19 @@ class ShareCard extends StatelessWidget {
   /// this is now the only copy.
   static const Size canvasSize = Size(360, 360);
 
-  // Brand colours, fixed for the shared artwork.
-  static const _amber = Color(0xFFFFB22C);
-  static const _ink = Color(0xFFF2F2F0);
-  static const _dim = Color(0xFFD8D8D8);
+  // Colours, fixed for the shared artwork.
+  static const _black = Color(0xFF000000);
 
-  /// Recessive grey — the rules, and the timestamps that date a card.
-  ///
-  /// It used to carry the labels and the wordmark too; those are amber now (see
-  /// [_labelStyle]). What is left is the stuff that should *not* be found: a
-  /// hairline is furniture, and the stamp is provenance rather than a stat, which
-  /// is why the Ticket has paired an amber `RIDE LOG` against a grey stamp in the
-  /// same row from the start.
-  static const _muted = Color(0xFF8A8A8A);
+  /// Hero and stat values, place names, `RIDE LOG` and the default ink.
+  static const _ink = Color(0xFFFFFFFF);
 
-  /// The optional backdrop, laid behind everything — see [scrim].
-  ///
-  /// This is the "background panel" the card deliberately does without, as a
-  /// *scrim* rather than a panel: enough to carry white and amber type over an
-  /// arbitrary photo, sheer enough that the photo still reads through it.
-  /// Per-glyph drop shadows used to do this job and did it worse — they thicken
-  /// small type, muddy the amber, and could never help the route line, which had
-  /// nothing behind it either.
-  ///
-  /// 40% black. It started at 60% and read as a grey box on the phone; the point
-  /// is a wash, not a panel, and the feather below buys back some of the contrast
-  /// by keeping the middle honest while the edges give way.
-  static const Color _scrimColor = Color(0x66000000);
+  /// Labels, units, dates and durations.
+  static const _dim = Color(0xFFD4D4D4);
 
-  /// How far the scrim is held back from each edge before it is blurred.
-  ///
-  /// With [_scrimFeather], this is what stops the sticker showing a hard square
-  /// outline against a photo.
-  ///
-  /// Both numbers are pinned between two constraints, and the first attempt (26/14)
-  /// missed the second one badly enough to be visible only in a render: the fade
-  /// must reach ~0 by the canvas edge, *and* be over by [_pad], because that is
-  /// where the content starts. At 26/14 the wash was not solid until ~40dp in, so
-  /// the stat column and the wordmark sat in the gradient and disappeared against a
-  /// pale photo — a scrim that fails exactly the case it exists for.
-  ///
-  /// At 10/5 the fade spans roughly 0-25dp: ~2% of the wash at the very edge (a
-  /// 2-sigma tail, invisible), ~95% by the 18dp mark where the type begins.
-  static const double _scrimInset = 10;
+  /// Recessive grey — the rules, the wordmark with its mark, and the map credit:
+  /// the things that sign or divide the card rather than report on the ride.
+  static const _muted = Color(0xFF8C8C8C);
 
-  /// Gaussian sigma for the scrim's edge.
-  ///
-  /// A radial gradient was the obvious alternative and cannot do this job: to
-  /// reach the corners it needs a radius of at least 0.707, which leaves the edge
-  /// *midpoints* at 0.7 of the way out and still most of the way opaque. Covering
-  /// the corners and fading out at the edges are mutually exclusive for one radial
-  /// on a square. A blurred rect softens all four sides evenly instead.
-  static const double _scrimFeather = 5;
-
-  /// Corner radius on the scrim rect, before it is blurred.
-  ///
-  /// The feather can only ever be about 20dp wide — it has to be spent by [_pad],
-  /// where the content starts, and reach nothing by the canvas edge, or the
-  /// leftover alpha is clipped into the hard line the feather exists to remove. A
-  /// 20dp fade still leaves an unmistakably *square* wash, because what reads as a
-  /// square is the corners rather than the sharpness of the sides. Rounding them
-  /// off does more for that than any amount of extra blur, and costs only the four
-  /// corners of coverage — where this card puts nothing.
-  static const double _scrimRadius = 46;
   /// How much of its allotted box the route line actually fills.
   ///
   /// The route is the card's backdrop and the numbers are its subject, so it gets
@@ -234,28 +186,14 @@ class ShareCard extends StatelessWidget {
       ),
       child: SizedBox.fromSize(
         size: canvasSize,
-        // The scrim sits *outside* the padding so it reaches all four edges of the
-        // exported square. Inside it, and the sticker would carry an 18dp
+        // The backdrop sits *outside* the padding so it reaches all four edges of
+        // the exported square. Inside it, and the sticker would carry an 18dp
         // transparent frame around a dark middle — which reads as a mistake rather
         // than a design.
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (scrim)
-              ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                    sigmaX: _scrimFeather, sigmaY: _scrimFeather),
-                child: const Padding(
-                  padding: EdgeInsets.all(_scrimInset),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: _scrimColor,
-                      borderRadius:
-                          BorderRadius.all(Radius.circular(_scrimRadius)),
-                    ),
-                  ),
-                ),
-              ),
+            if (scrim) const ColoredBox(color: _black),
             // Full-frame, not centred. Every layout used to float a min-height
             // column in the middle of the canvas, which is why the wordmark
             // appeared to hover mid-card (spec 9.1) — it was simply the last item
@@ -303,7 +241,7 @@ class ShareCard extends StatelessWidget {
                     // PACE is back, against spec 9.4. 9.4 dropped it as a running
                     // metric and as the sixth number competing to be read; the
                     // second half was the real argument and it no longer holds —
-                    // these are six quiet `_statLine` rows under one amber hero in
+                    // these are six quiet `_statLine` rows under one large hero in
                     // a 296dp column, not six things shouting. The first half is
                     // wrong about riders: minutes per kilometre is exactly how a
                     // commute is compared to the same commute last week, which is
@@ -428,7 +366,7 @@ class ShareCard extends StatelessWidget {
             Text(
               'RIDE LOG',
               style: const TextStyle(
-                color: _amber,
+                color: _ink,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 2,
@@ -525,7 +463,7 @@ class ShareCard extends StatelessWidget {
           // the "one straight vertical line" of QA 7.12.
           child: CustomPaint(
             size: Size.infinite,
-            painter: _TracePainter(points, color: _amber),
+            painter: _TracePainter(points, color: _ink),
           ),
         ),
         const SizedBox(height: 14),
@@ -567,31 +505,22 @@ class ShareCard extends StatelessWidget {
     return '${shortMonth(d.month).toUpperCase()} ${d.day} ${d.year} · $hh:$mm';
   }
 
-  /// Every caption on the card: the stat labels, the Trace and Speed-map headers,
-  /// the ends of the colour scale.
+  /// Every label on the card: the stat labels, the Trace header, the ends of the
+  /// colour scale.
   ///
-  /// Amber, not the [_muted] grey these used to be. The app's "one accent per
-  /// screen" rule does not reach here — that rule is about not making a rider
-  /// hunt for the one thing they can act on, and nothing on a share card is
-  /// actionable. What a card has instead is a brand, and the labels are the layer
-  /// that carries it: they are the same words on all six styles, so making them
-  /// the brand colour is what makes six layouts read as one app's cards. Size and
-  /// weight still do the hierarchy — 8sp w600 under a 30sp w700 hero is in no
-  /// danger of competing with it.
-  ///
-  /// Unshadowed, unlike the grey and ink text around it: a drop shadow under
-  /// 8sp amber muddies the colour more than it separates it from the backdrop,
-  /// and the brand layer is the one place that should read as flat ink. The
-  /// trade is legibility over a light or busy photo, which is accepted.
+  /// Light grey, a step under the white values they caption. Size and weight do
+  /// most of the hierarchy — 11sp w600 under a 34sp w700 hero is in no danger of
+  /// competing with it.
   static const _labelStyle = TextStyle(
-    color: _amber,
+    color: _dim,
     fontSize: 11,
     fontWeight: FontWeight.w600,
     letterSpacing: 1.05,
   );
 
+  /// Dates and durations.
   static const _captionStyle = TextStyle(
-    color: _muted,
+    color: _dim,
     fontSize: 12,
     fontWeight: FontWeight.w500,
   );
@@ -645,14 +574,12 @@ class ShareCard extends StatelessWidget {
         ),
       );
 
-  /// The card's one dominant number (spec 9.2). Amber unless the card's own
-  /// background already carries the accent.
+  /// The card's one dominant number (spec 9.2).
   Widget _hero(
     String value,
     String unitLabel, {
     required double size,
     String? label,
-    bool amber = true,
     TextAlign align = TextAlign.left,
   }) {
     return Column(
@@ -670,7 +597,7 @@ class ShareCard extends StatelessWidget {
             text: value,
             style: TextStyle(
               fontFamily: 'Inter',
-              color: amber ? _amber : _ink,
+              color: _ink,
               fontSize: size,
               height: 1,
               fontWeight: FontWeight.w700,
@@ -696,7 +623,7 @@ class ShareCard extends StatelessWidget {
   }
 
   /// A supporting stat, label over value (spec 9.2's `600 13px` on a `600 8px`
-  /// caption). Never amber and never red — one number leads, the rest report.
+  /// caption). One number leads, the rest report.
   Widget _statBlock(String label, String value, {bool alignEnd = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -709,7 +636,7 @@ class ShareCard extends StatelessWidget {
           value,
           maxLines: 1,
           style: const TextStyle(
-            color: Color(0xFFE8E4DC),
+            color: _ink,
             fontSize: 16,
             height: 1.15,
             fontWeight: FontWeight.w600,
@@ -724,13 +651,12 @@ class ShareCard extends StatelessWidget {
     String label,
     String value, {
     bool inline = false,
-    bool amber = false,
   }) {
     final text = Text(
       value,
       maxLines: 1,
       style: TextStyle(
-        color: amber ? _amber : const Color(0xFFE8E4DC),
+        color: _ink,
         fontSize: inline ? 14 : 16,
         height: 1.15,
         fontWeight: inline ? FontWeight.w500 : FontWeight.w600,
@@ -763,35 +689,33 @@ class ShareCard extends StatelessWidget {
   /// the legend is deliberately shorter than the thing it explains. 4dp wide
   /// rather than 3, because 3dp is 9 pixels in a 1080px export, which is where a
   /// hairline stops being a bar and starts being an artefact.
+  ///
+  /// As wide as its top label, which must stay on one line: a fixed 16dp box broke
+  /// "54" into a 5 above a 4.
   Widget _verticalSpeedScale() {
-    return SizedBox(
-      // Enough for a three-digit max ("120" at 8sp measures ~14dp).
-      width: 16,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Text(_max, style: _labelStyle),
-          const SizedBox(height: 4),
-          Container(
-            width: 4,
-            height: 132,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(2),
-              gradient: LinearGradient(
-                // Bottom-to-top, so slow sits at the foot and fast at the head
-                // — the same direction the numbers beside it run.
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: SpeedPalette.gradient,
-                stops: SpeedPalette.gradientStops,
-              ),
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(_max, maxLines: 1, softWrap: false, style: _labelStyle),
+        const SizedBox(height: 4),
+        Container(
+          width: 4,
+          height: 132,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(2),
+            gradient: LinearGradient(
+              // Bottom-to-top, so slow sits at the foot and fast at the head
+              // — the same direction the numbers beside it run.
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: SpeedPalette.gradient,
+              stops: SpeedPalette.gradientStops,
             ),
           ),
-          const SizedBox(height: 4),
-          Text('0', style: _labelStyle),
-        ],
-      ),
+        ),
+        const SizedBox(height: 4),
+        Text('0', style: _labelStyle),
+      ],
     );
   }
 
@@ -848,6 +772,8 @@ class ShareCard extends StatelessWidget {
         children: [
           const Image(
             image: brandLogo,
+            // The PNG is amber; the tint keeps only its shape.
+            color: _muted,
             width: 18,
             height: 18,
             filterQuality: FilterQuality.medium,
@@ -856,14 +782,11 @@ class ShareCard extends StatelessWidget {
           Text(
             'THROTTLEPATH',
             style: TextStyle(
-              // Amber with the rest of the captions — and the mark beside it was
-              // already amber, so the signature had been half one colour and half
-              // another the whole time.
-              color: _amber,
+              color: _muted,
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 2,
-                      ),
+            ),
           ),
         ],
       ),
@@ -874,7 +797,7 @@ class ShareCard extends StatelessWidget {
 /// Draws the recorded track as a vector polyline, normalised to fit the box
 /// (equirectangular projection, aspect-preserved), with start/end dots. When
 /// [colorBySpeed] is set, each segment is coloured by its mean ground speed via
-/// [SpeedPalette] instead of the flat amber line.
+/// [SpeedPalette] instead of the flat white line.
 class _RoutePainter extends CustomPainter {
   _RoutePainter(
     this.points, {
@@ -909,16 +832,16 @@ class _RoutePainter extends CustomPainter {
   /// reason a route ever showed a crop of the ride rather than the ride.
   static const double _pad = 10;
 
-  static const _amber = Color(0xFFFFB22C);
-  static const _red = Color(0xFFEF4444);
-  static const _dim = Color(0xFFD8D8D8);
+  static const _black = Color(0xFF000000);
+  static const _ink = Color(0xFFFFFFFF);
+  static const _dim = Color(0xFFD4D4D4);
 
   /// Route stroke weights, in card-logical dp. Everything here is tripled in
   /// the 1080 export, which is why they read thinner on screen than they paint.
   ///
   /// Thinned from 3.5/8/4 and a radius-6 dot. The route is the backdrop of the
   /// card and the numbers are its subject; at the old weights a 13km ride came
-  /// out as a 10px-wide amber rope on the export, which competed with the hero
+  /// out as a 10px-wide rope on the export, which competed with the hero
   /// for the first glance and buried the shape of the ride inside its own line.
   static const double _lineWidth = 2.4;
   static const double _glowWidth = 6;
@@ -929,8 +852,9 @@ class _RoutePainter extends CustomPainter {
   /// pixels to be read as a ramp rather than as a stipple.
   static const double _speedLineWidth = 2.8;
 
-  /// Start / end / turnaround markers, and the dark ring that lifts them off
-  /// whatever the line is doing underneath.
+  /// Start / end / turnaround markers, and the ring around them: black to lift
+  /// a solid dot off whatever the line is doing underneath, white to draw the
+  /// hollow start.
   static const double _dotRadius = 4.5;
   static const double _dotRing = 1.8;
 
@@ -942,7 +866,7 @@ class _RoutePainter extends CustomPainter {
     if (points.length < 2) {
       if (points.length == 1) {
         canvas.drawCircle(
-            size.center(Offset.zero), 3, Paint()..color = _amber);
+            size.center(Offset.zero), 3, Paint()..color = _ink);
       }
       return;
     }
@@ -967,10 +891,10 @@ class _RoutePainter extends CustomPainter {
       _paintStints(canvas, mapped, ranges);
     }
 
-    // Turnaround dots at each *stint* join, then the start (amber) and end (red)
-    // dots on top. Deliberately not drawn at a blackout break: the dot means "the
-    // rider stopped here and set off again", and a dead zone is the opposite
-    // claim — nobody stopped, the receiver did. Marking both the same way would
+    // Turnaround dots at each *stint* join, then the start (hollow) and end
+    // (solid white) dots on top. Deliberately not drawn at a blackout break: the
+    // dot means "the rider stopped here and set off again", and a dead zone is
+    // the opposite claim — nobody stopped, the receiver did. Marking both the same way would
     // turn a lost signal into a place the ride visits.
     final joins = stintStarts.toSet();
     for (var r = 0; r < ranges.length - 1; r++) {
@@ -978,8 +902,8 @@ class _RoutePainter extends CustomPainter {
       final end = ranges[r].$2 - 1;
       if (end >= 0 && end < mapped.length) _dot(canvas, mapped[end], _dim);
     }
-    _dot(canvas, mapped.first, _amber);
-    _dot(canvas, mapped.last, _red);
+    _dot(canvas, mapped.first, _black, ring: _ink);
+    _dot(canvas, mapped.last, _ink);
   }
 
   /// Draws the basemap panel and returns the route placed on it.
@@ -1007,7 +931,7 @@ class _RoutePainter extends CustomPainter {
     }
     // Hold the basemap back a stop so the route stays the brightest thing in the
     // panel. The dark basemap is quiet already, but a city centre is a lot of
-    // white label text and the amber line has to win against it.
+    // white label text and the route line has to win against it.
     canvas.drawRect(panel, Paint()..color = _mapWash);
     canvas.restore();
 
@@ -1112,7 +1036,7 @@ class _RoutePainter extends CustomPainter {
     return out.isEmpty ? [(0, n)] : out;
   }
 
-  /// Every stint in the one brand amber.
+  /// Every stint in the one white.
   ///
   /// A multi-stint trip used to cycle a six-hue palette here, which reads inside
   /// the app — the Trip screen has a legend to say which colour is which stint.
@@ -1132,7 +1056,7 @@ class _RoutePainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = _amber.withValues(alpha: 0.25)
+          ..color = _ink.withValues(alpha: 0.25)
           ..style = PaintingStyle.stroke
           ..strokeWidth = _glowWidth
           ..strokeCap = StrokeCap.round
@@ -1142,7 +1066,7 @@ class _RoutePainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = _amber
+          ..color = _ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = _lineWidth
           ..strokeCap = StrokeCap.round
@@ -1168,13 +1092,13 @@ class _RoutePainter extends CustomPainter {
     }
   }
 
-  void _dot(Canvas canvas, Offset c, Color color) {
-    canvas.drawCircle(c, _dotRadius, Paint()..color = color);
+  void _dot(Canvas canvas, Offset c, Color fill, {Color ring = _black}) {
+    canvas.drawCircle(c, _dotRadius, Paint()..color = fill);
     canvas.drawCircle(
         c,
         _dotRadius,
         Paint()
-          ..color = const Color(0xFF0A0A0A)
+          ..color = ring
           ..style = PaintingStyle.stroke
           ..strokeWidth = _dotRing);
   }

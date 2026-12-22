@@ -22,7 +22,7 @@ import 'theme_picker_sheet.dart';
 /// (G5) and the card fill (G1). The tiles were decoration standing in for
 /// meaning — "Backdrop" is not clearer with a chart glyph beside it, and eight
 /// amber squares down the left made the accent worthless. Rows are hairline-
-/// separated now, and the amber that remains is each row's *value*, which is the
+/// separated now, and the accent ink that remains is on each row's *value*, the
 /// one thing a rider scans a settings list for.
 ///
 /// Every row is at least [_kRowMinHeight] tall — the audit found several under
@@ -326,8 +326,8 @@ class _RelabelPlacesTileState extends ConsumerState<_RelabelPlacesTile> {
 
 /// The value shown at the right of a tap-to-cycle row.
 ///
-/// Amber (spec 8.2), and the only amber left in the list now that the icon tiles
-/// are gone. That is not a contradiction of "one accent per screen": every value
+/// Accent ink (spec 8.2), and the only accent left in the list now that the icon
+/// tiles are gone. That is not a contradiction of "one accent per screen": every value
 /// here is the *state* of its row, and a settings list is read by scanning down
 /// that right-hand edge. The accent marks the column a rider is actually looking
 /// at rather than eight decorations they aren't.

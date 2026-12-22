@@ -264,9 +264,8 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
                   // Hold progress fills the button from the left in danger red at
                   // low alpha. The old version washed white over a solid red fill
                   // — with the fill gone there was nothing to wash, so the sweep
-                  // *becomes* the fill: at completion the button is the solid red
-                  // it used to start as, which is a better ending than a bar
-                  // quietly reaching the far edge.
+                  // *becomes* the fill. The alpha stays low enough that the
+                  // labels, which turn bright during a hold, read over it.
                   AnimatedBuilder(
                     animation: _c,
                     builder: (_, _) => Align(
@@ -275,7 +274,7 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
                         widthFactor: _c.value,
                         heightFactor: 1,
                         child: ColoredBox(
-                          color: cx.danger.withValues(alpha: 0.85),
+                          color: cx.danger.withValues(alpha: 0.35),
                         ),
                       ),
                     ),
@@ -296,7 +295,9 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
                               // hex only equals `dangerInk` on dark, and hard-
                               // coding it would silently give the light theme
                               // dark theme's red.
-                              color: cx.dangerInk,
+                              color: tenths != null
+                                  ? cx.textBright
+                                  : cx.dangerInk,
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
                             ),
@@ -307,7 +308,8 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
                           subLabel,
                           maxLines: 1,
                           style: TextStyle(
-                            color: cx.dangerInk.withValues(alpha: 0.85),
+                            color: (tenths != null ? cx.textBright : cx.dangerInk)
+                                .withValues(alpha: 0.85),
                             fontSize: kMinFontSize,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.3,

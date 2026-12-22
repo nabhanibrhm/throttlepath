@@ -10,7 +10,7 @@ import '../theme/app_theme.dart';
 /// The app used to draw every list and stat item as a filled rounded card —
 /// `surface` fill, 16dp radius, a full border. At three or four rows on screen
 /// that reads as four competing objects rather than one list, and the fills
-/// stack up against the amber the screen is actually trying to point at. A rule
+/// stack up against the accent the screen is actually trying to point at. A rule
 /// above each row does the same separating job with none of the weight.
 ///
 /// **Fills survive only where they mean something:** the record sheet (it floats

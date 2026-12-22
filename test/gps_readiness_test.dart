@@ -99,6 +99,15 @@ Future<void> _leaveAndReturn(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
+/// Whether the dot beside [label] is an outline rather than a solid disc.
+bool _dotIsHollow(WidgetTester t, String label) {
+  final row = find.ancestor(of: find.text(label), matching: find.byType(Row)).first;
+  final dot = t.widget<Container>(
+      find.descendant(of: row, matching: find.byType(Container)).first);
+  final d = dot.decoration! as BoxDecoration;
+  return d.color == null && d.border != null;
+}
+
 void main() {
   late _FakeGeolocator gps;
 
@@ -136,6 +145,24 @@ void main() {
 
     expect(find.text('Location permission needed'), findsNothing);
     expect(find.text('Location on — GPS locks at start'), findsOneWidget);
+  });
+
+  testWidgets('the dot is hollow while blocked and solid once ready',
+      (t) async {
+    gps.serviceEnabled = false;
+    await t.pumpWidget(_host());
+    await t.pumpAndSettle();
+    expect(_dotIsHollow(t, 'Location is off'), isTrue);
+
+    gps
+      ..serviceEnabled = true
+      ..permission = LocationPermission.denied;
+    await _leaveAndReturn(t);
+    expect(_dotIsHollow(t, 'Location permission needed'), isTrue);
+
+    gps.permission = LocationPermission.always;
+    await _leaveAndReturn(t);
+    expect(_dotIsHollow(t, 'Location on — GPS locks at start'), isFalse);
   });
 
   testWidgets('resuming with nothing changed does not rebuild the row',

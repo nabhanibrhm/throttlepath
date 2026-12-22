@@ -232,8 +232,8 @@ void main() {
         ),
       ));
       await t.pumpAndSettle();
-      expect(find.text('ACCELERATING ▲'), findsOneWidget);
-      expect(find.text('BRAKING ▼'), findsOneWidget);
+      expect(find.text('ACCELERATING'), findsOneWidget);
+      expect(find.text('BRAKING'), findsOneWidget);
       // F28: the axis has to say what its numbers are.
       expect(find.text('KM/H PER SECOND'), findsOneWidget);
     });
@@ -269,7 +269,9 @@ void main() {
 
       final cx = AppPalette.dark;
       expect(t.widget<Text>(find.text('KM/H')).style!.color, cx.accentInk);
-      expect(t.widget<Text>(find.text('METRES')).style!.color, cx.positiveInk);
+      expect(t.widget<Text>(find.text('METRES')).style!.color, cx.textDim);
+      expect(cx.accentInk, isNot(cx.textDim),
+          reason: 'the two series would be the same colour');
     });
 
     testWidgets('a legend chip actually turns its series off', (t) async {

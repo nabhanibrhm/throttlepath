@@ -42,8 +42,8 @@ class RideShare {
   static const _pixelRatio = 3.0; // → 1080 × 1080 PNG
 
   /// Instagram Story background gradient painted behind the transparent sticker.
-  static const _topBackgroundColor = '#241A05';
-  static const _bottomBackgroundColor = '#0A0A0A';
+  static const _topBackgroundColor = '#000000';
+  static const _bottomBackgroundColor = '#000000';
 
   static Future<Uint8List> _renderPng(
     BuildContext context,

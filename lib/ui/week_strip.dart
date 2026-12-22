@@ -35,7 +35,7 @@ class WeekStrip extends StatelessWidget {
     return '${d.toStringAsFixed(digits)} ${unit.distanceLabel}';
   }
 
-  /// "+12% vs last week" / "−8% vs last week" / null when there is no baseline.
+  /// "▲ +12% vs last week" / "−8% vs last week" / null when there is no baseline.
   static String? deltaText(WeekStats stats) {
     final f = stats.deltaFraction;
     if (f == null) return null;
@@ -43,7 +43,7 @@ class WeekStrip extends StatelessWidget {
     if (pct == 0) return 'level with last week';
     // A true minus sign, not a hyphen — at 12sp a hyphen next to a digit reads as
     // part of the number.
-    return '${f > 0 ? '+' : '−'}$pct% vs last week';
+    return '${f > 0 ? '▲ +' : '−'}$pct% vs last week';
   }
 
   @override
@@ -166,10 +166,10 @@ class WeekStrip extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             // One neutral colour for the whole line, including the delta (G2).
-            // The screen's single amber emphasis is the distance above; tinting
-            // the delta teal as well would make two things claim to be the
-            // point. The streak keeps its teal because it is the only *state*
-            // on the strip, not a restatement of the number.
+            // The screen's single emphasis is the distance above; brightening
+            // the delta as well would make two things claim to be the point.
+            // The streak stays bright because it is the only *state* on the
+            // strip, not a restatement of the number.
             color: cx.textDim,
             fontSize: kMinFontSize,
             fontWeight: FontWeight.w500,

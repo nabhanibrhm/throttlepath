@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// The severity ramp for lean angle: one hue, deepening with magnitude.
+/// The severity ramp for lean angle: one neutral gray, deepening with magnitude.
 ///
 /// **Single-hue on purpose.** Lean magnitude is a *sequential* quantity, and a
 /// green→red ramp is the language of *status* — it says "this value is bad". The
@@ -11,41 +11,43 @@ import '../theme/app_theme.dart';
 /// deliberately refuses (there is no lean score, because leaning further is not
 /// better riding — it is a fact about the road), and a rainbow for a magnitude is a
 /// known anti-pattern: position on the axis already carries the number, so colour
-/// only has to carry *how much*, which one hue does.
+/// only has to carry *how much*, which a single gray ramp does.
 ///
 /// **Calibrated to the bike, not to the data.** The ramp spans
 /// 0 → [kLeanScaleMaxDegrees], because a road bike scrapes a footpeg near 45°.
 /// The audit's scale saturated at 25°, which would paint an ordinary commute in
-/// alarm colours — this rider's rides peak near 18°. Under this ramp 18° is
-/// mid-amber, which is what 18° actually is.
+/// alarm colours — this rider's rides peak near 18°. Under this ramp 18° sits in the
+/// middle of the scale, which is what 18° actually is.
 ///
-/// Both ramps are strictly monotonic in OKLab lightness with ≥0.03 steps and every
-/// step clears 3:1 against its own surface. Dark mode is stepped separately rather
-/// than flipped: on a dark canvas a sequential ramp runs dim→bright, on a light one
+/// The ramp is a neutral gray scale: no hue, so the only thing a step can say is
+/// how much lean there is. Both ramps are strictly monotonic in OKLab lightness with
+/// ≥0.03 steps, and every step clears 3:1 against canvas and surface — except
+/// #666666, which is 2.97:1 on surfaceRaised. Dark mode is stepped separately rather
+/// than flipped: on a black canvas a sequential ramp runs dim→bright, on a white one
 /// light→dark.
 
 /// Top of the lean scale, in degrees — the gauge's full sweep and the point where
 /// the ramp reaches its deepest step. A road bike is scraping hard parts here.
 const double kLeanScaleMaxDegrees = 45.0;
 
-/// Dim → bright amber, for the near-black canvas.
+/// Dim → bright neutral gray, for the black canvas.
 const List<Color> _darkRamp = [
-  Color(0xFF8A5A16),
-  Color(0xFFB5761C),
-  Color(0xFFD99424),
-  Color(0xFFFFB22C), // the app's accent sits fourth
-  Color(0xFFFFD07A),
+  Color(0xFF666666),
+  Color(0xFF8C8C8C),
+  Color(0xFFB3B3B3),
+  Color(0xFFD9D9D9),
+  Color(0xFFFFFFFF), // full white is the top of the scale
 ];
 
-/// Light → dark amber, for the paper canvas. Stepped down far enough that even the
-/// lightest fill clears 3:1 on `#FAFAF7`; the audit's own light steps sat at
-/// 1.28:1, which is an invisible bar.
+/// Light → dark neutral gray, for the white canvas. Stepped down far enough that
+/// even the lightest fill clears 3:1 on white and on the light surface; the audit's
+/// own light steps sat at 1.28:1, which is an invisible bar.
 const List<Color> _lightRamp = [
-  Color(0xFFBF8521),
-  Color(0xFFA7751D),
-  Color(0xFF8F6108),
-  Color(0xFF7A4E00),
-  Color(0xFF5E3B00),
+  Color(0xFF8A8A8A),
+  Color(0xFF707070),
+  Color(0xFF575757),
+  Color(0xFF383838),
+  Color(0xFF0A0A0A), // near-black is the top of the scale
 ];
 
 /// The ramp's anchor stops for the active theme, low lean first.

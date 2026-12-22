@@ -554,16 +554,15 @@ void main() {
   });
 
   group('severity palette', () {
-    test('is a single hue — never a green-to-red status ramp', () {
+    test('is neutral grey — never a green-to-red status ramp', () {
       // The external audit proposed green→red, borrowed from a MotoGP graphic.
       // Declined: that is the language of *status* ("this is bad"), and lean has no
       // score precisely because leaning further is not worse riding. A magnitude
-      // gets one hue.
+      // gets one ramp of lightness, and in a black and white app that ramp is grey.
       for (final cx in [AppPalette.dark, AppPalette.light]) {
         for (final c in leanRamp(cx)) {
-          final hue = HSLColor.fromColor(c).hue;
-          expect(hue, inInclusiveRange(20, 55),
-              reason: '$c is outside the amber family');
+          expect(HSLColor.fromColor(c).saturation, 0,
+              reason: '$c carries a hue');
         }
       }
     });

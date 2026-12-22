@@ -102,9 +102,14 @@ class RouteMapView extends StatelessWidget {
                   if (segments.isNotEmpty) PolylineLayer(polylines: segments),
                   MarkerLayer(
                     markers: [
-                      _endpointMarker(route.first, cx.accent), // start
+                      // Start is hollow, finish solid.
+                      _endpointMarker(route.first,
+                          fill: cx.onAccent, ring: cx.accent, glow: cx.accent),
                       if (route.length >= 2)
-                        _endpointMarker(route.last, cx.danger), // end
+                        _endpointMarker(route.last,
+                            fill: cx.accent,
+                            ring: cx.onAccent,
+                            glow: cx.accent),
                     ],
                   ),
                 ],
@@ -191,18 +196,24 @@ class RouteMapView extends StatelessWidget {
     return out;
   }
 
-  Marker _endpointMarker(LatLng point, Color color) => Marker(
+  Marker _endpointMarker(
+    LatLng point, {
+    required Color fill,
+    required Color ring,
+    required Color glow,
+  }) =>
+      Marker(
         point: point,
         width: 20,
         height: 20,
         child: Container(
           decoration: BoxDecoration(
-            color: color,
+            color: fill,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.black, width: 3),
+            border: Border.all(color: ring, width: 3),
             boxShadow: [
               BoxShadow(
-                color: color.withValues(alpha: 0.6),
+                color: glow.withValues(alpha: 0.6),
                 blurRadius: 10,
                 spreadRadius: 1,
               ),

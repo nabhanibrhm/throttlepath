@@ -130,7 +130,7 @@ class _RideDetailScreenState extends ConsumerState<RideDetailScreen> {
                 child: Text(
                   'Could not load track:\n$e',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: cx.dangerInk),
+                  style: TextStyle(color: cx.textBright),
                 ),
               ),
               data: (track) => _ExpandableMap(
@@ -510,7 +510,7 @@ class _SummaryPanel extends StatelessWidget {
               _Stat(
                 label: 'PEAK ${unit.speedLabel}',
                 value: unit.speed(ride.maxSpeedKmh).toStringAsFixed(0),
-                color: cx.peak,
+                isPeak: true,
               ),
             ],
           ),
@@ -854,13 +854,14 @@ class _Stat extends StatelessWidget {
   const _Stat({
     required this.label,
     required this.value,
-    this.color,
+    this.isPeak = false,
     this.first = false,
   });
 
   final String label;
   final String value;
-  final Color? color;
+  /// Sets the peak value a step heavier than its neighbours.
+  final bool isPeak;
   final bool first;
 
   @override
@@ -890,7 +891,10 @@ class _Stat extends StatelessWidget {
             Text(
               value,
               maxLines: 1,
-              style: t.headlineSmall!.copyWith(color: color ?? cx.peak),
+              style: t.headlineSmall!.copyWith(
+                color: cx.peak,
+                fontWeight: isPeak ? FontWeight.w800 : null,
+              ),
             ),
           ],
         ),

@@ -363,6 +363,7 @@ class _RideSummaryScreenState extends ConsumerState<RideSummaryScreen> {
               value: unit.speed(t.maxSpeedKmh).toStringAsFixed(1),
               unit: unit.speedLabel,
               color: cx.peak,
+              weight: FontWeight.w800,
             ),
           ],
         ),
@@ -597,10 +598,10 @@ class _TripContextRow extends StatelessWidget {
   }
 }
 
-/// Filled amber badges for the records this ride broke (F17).
+/// Filled accent badges for the records this ride broke (F17).
 ///
 /// Filled rather than outlined because an award is rare — gated on a minimum
-/// distance and on the rider actually having a history to beat — so the amber
+/// distance and on the rider actually having a history to beat — so the fill
 /// can't become wallpaper.
 class _AwardRow extends StatelessWidget {
   const _AwardRow({required this.awards});
@@ -668,9 +669,9 @@ class _ComparisonLine extends StatelessWidget {
     } else {
       final pct = (delta.abs() * 100).round();
       parts.add(delta > 0
-          // Further than usual is worth colouring; shorter is just a fact, and
-          // colouring it would read as a reprimand.
-          ? (text: '$pct% further than your average', color: cx.positiveInk)
+          // Further than usual is worth marking; shorter is just a fact, and
+          // marking it would read as a reprimand.
+          ? (text: '▲ $pct% further than your average', color: cx.positiveInk)
           : (text: '$pct% shorter than your average', color: cx.textDim));
     }
 
@@ -865,12 +866,14 @@ class _SummaryStat extends StatelessWidget {
     required this.value,
     this.unit = '',
     this.color,
+    this.weight = FontWeight.w700,
   });
 
   final String label;
   final String value;
   final String unit;
   final Color? color;
+  final FontWeight weight;
 
   @override
   Widget build(BuildContext context) {
@@ -890,7 +893,7 @@ class _SummaryStat extends StatelessWidget {
                 style: TextStyle(
                   color: color ?? cx.accentInk,
                   fontSize: 26,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: weight,
                   fontFeatures: kTabularFigures,
                 ),
               ),
