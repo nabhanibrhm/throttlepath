@@ -13,10 +13,10 @@ stored number, or the rules that derive one, routes high regardless of how small
 | Model | Effort | Use for |
 |---|---|---|
 | **Haiku 5.5** | default | Docs, comments, palettes and theming, static config, new cases for pure formatting helpers |
-| **Sonnet 5.5** · medium | medium | One widget or one screen, a chart, a pure helper in `core/`, a `tool/` diagnostic |
-| **Sonnet 5.5** · high | high | A service plus its provider plus the screen that reads it, export writers, the share pipeline, anything spanning three or more files |
-| **Opus 5.5** · high | high | The GPS write path, the read path, the Isar schema, the Android host, lean / smoothness / clock maths, anything that writes to a real device DB |
-| **Opus 5.5** · max | xhigh / max | Architecture refactors, a wrong-telemetry bug with no known cause, a migration over existing ride data, re-deriving stored aggregates |
+| **Sonnet 5.6** · medium | medium | One widget or one screen, a chart, a pure helper in `core/`, a `tool/` diagnostic |
+| **Sonnet 5.6** · high | high | A service plus its provider plus the screen that reads it, export writers, the share pipeline, anything spanning three or more files |
+| **Opus 5.6** · high | high | The GPS write path, the read path, the Isar schema, the Android host, lean / smoothness / clock maths, anything that writes to a real device DB |
+| **Opus 5.6** · max | xhigh / max | Architecture refactors, a wrong-telemetry bug with no known cause, a migration over existing ride data, re-deriving stored aggregates |
 
 **How to switch.**
 - **Session:** if the current model or effort is higher than needed, say so in one line and ask the user to switch with `/model`. If it's lower, stop and ask for the higher one before writing code.
@@ -28,7 +28,7 @@ stored number, or the rules that derive one, routes high regardless of how small
 
 Paths are relative to the repo root. Where several rows match a file, the first one wins.
 
-### Opus 5.5
+### Opus 5.6
 
 | Path / pattern | Effort | Why |
 |---|---|---|
@@ -47,7 +47,7 @@ Paths are relative to the repo root. Where several rows match a file, the first 
 | A wrong distance / duration / speed / lean with no known cause | max | |
 | Re-deriving stored aggregates, or any migration over existing rides | max | |
 
-### Sonnet 5.5 · high
+### Sonnet 5.6 · high
 
 | Path / pattern |
 |---|
@@ -62,7 +62,7 @@ Paths are relative to the repo root. Where several rows match a file, the first 
 | `pubspec.yaml` (a version bump alone is Haiku; a dependency change is not) |
 | `scripts/build-release.ps1`, `scripts/deploy-debug.ps1` |
 
-### Sonnet 5.5 · medium
+### Sonnet 5.6 · medium
 
 | Path / pattern |
 |---|

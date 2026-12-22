@@ -18,20 +18,24 @@ a bike.
 ### Live dashboard
 
 - Current speed, average speed, distance and duration, updated per GPS fix.
-- **Digital or analog speed readout.** The analog gauge is a half-moon dial
-  whose top-of-scale adapts to the ride's own peak, so a city commute uses the
-  whole sweep instead of hugging the left stop.
-- Route drawn live on an OpenStreetMap layer, coloured by speed.
-- Pause / resume, a 3-2-1 countdown before recording, and hold-to-stop so a
-  jostle can't end your ride.
-- Locate-me, plus a map-off mode when you want telemetry without the tiles.
+- **Number or dial speed readout.** The dial is a half-moon with a fixed scale
+  (0–120 km/h or 0–80 mph), so the same speed always sits at the same angle.
+- **Four backdrops:** the live route on a map, a speed chart, an estimated lean
+  dial, or off when you want telemetry without the tiles.
+- Pause / resume, and hold-to-stop so a jostle can't end your ride.
+- **Floating window** — live telemetry stays on screen when you switch to
+  another app mid-ride (Android 8+).
+- Optional 3-2-1 countdown and keep-screen-on, both off by default.
 
 ### After the ride
 
-- A summary screen with the full stat block, the route, and speed / elevation /
-  accel-brake charts.
-- Save it, name it, or discard it.
-- **Share card** — a rendered PNG summary with the route and headline stats.
+- A summary screen with the full stat block. Save it, name it, or discard it.
+- A detail screen with the route coloured by speed, and tabs for speed, speed
+  zones, smoothness, lean and elevation (the last two when the ride has the
+  data for them).
+- **Share card** — a rendered PNG with the route and headline stats, optionally
+  over a map backdrop.
+- **Exports** — GPX for a single ride, or one CSV of every ride's stats.
 - Start and end **place names**, reverse-geocoded when a network happens to be
   around (and left blank when it isn't — the app never blocks on it).
 
@@ -47,8 +51,8 @@ Trips and legs are named independently, and both can be renamed.
 
 ### History
 
-Every saved ride and trip, with route maps, the full stat block, and per-leg
-start→end place labels.
+Every saved ride and trip, grouped by month with search and filters, under a
+strip of this week's totals, with start→end place labels.
 
 ---
 
@@ -64,16 +68,18 @@ between metal. The pipeline that turns raw fixes into a believable ride:
 - **Signal-loss guards** — a long-gap re-anchor and an accuracy-reject streak that
   stop a tunnel or an underground car park from being drawn as a phantom
   straight-line kilometre.
-- Distance by **Haversine**, and moving time computed separately from wall-clock,
-  so a traffic light doesn't drag your average down.
+- Distance by **Haversine**. Moving time is reported separately from total time;
+  average speed is over total time, excluding pauses and GPS blackouts the bike
+  travelled through.
 
 ---
 
 ## Design
 
-One accent colour — amber `#FFB22C` — over a near-black canvas, with a light
-theme that keeps the same accent. Big numerals, generous tap targets, no chrome
-competing with the road. **Inter** is bundled as an asset so type renders
+Black, white and gray in both themes (dark and light). Colour is kept for data:
+route speed, speed zones and trip stints. Red is reserved for stop, discard,
+delete and braking. Big numerals, generous tap targets, no chrome competing with
+the road. **Inter** is bundled as an asset so type renders
 correctly on the first launch, offline.
 
 Everything is stored and computed in **metric**; km/h ↔ mph converts at display
@@ -89,7 +95,7 @@ time only.
 | State | Riverpod (`flutter_riverpod` 2.6.x) |
 | Database | `isar_community` 3.3.2 — embedded NoSQL, the maintained fork of `isar` |
 | Location | `geolocator` + `flutter_background_service` (Android foreground service, `type=location`) |
-| Maps | `flutter_map` v8 (OSM tiles, disk-cached) + `latlong2` |
+| Maps | `flutter_map` v8 (CARTO basemaps on OSM data, disk-cached) + `latlong2` |
 | Charts | `fl_chart` |
 
 Android `applicationId`: `id.co.opentrack.throttlepath`
@@ -109,8 +115,17 @@ Then:
 
 ```bash
 flutter pub get
-flutter run --debug          # on a connected device
+flutter run --debug --dart-define-from-file=secrets.json   # on a connected device
 ```
+
+Map tiles need a CARTO API key in a git-ignored `secrets.json` at the repo root:
+
+```json
+{"CARTO_KEY": "your-key"}
+```
+
+Without it, drop the `--dart-define-from-file` flag: the app still runs, but maps
+show an "API KEY REQUIRED" watermark. The release script requires the file.
 
 Regenerate the Isar adapters after editing a model in `lib/data/models/`:
 
@@ -138,19 +153,16 @@ flutter test
 
 ```
 lib/
-  core/        units, Haversine, Kalman filter, speed palette, view enums
-  data/        Isar models (Ride, TrackPoint, Trip), database service, trip stats
-  providers/   Riverpod providers — tracking, history, home, settings
-  services/    location source, tracking engine, geocoding, tiles, share, prefs
+  core/        units, Haversine, Kalman filter, ride clock, track segmentation, lean
+  data/        Isar models (Ride, TrackPoint, Trip), database service, ride/trip stats
+  providers/   Riverpod providers — tracking, history, stats, settings, floating window
+  services/    tracking engine, location source, geocoding, tiles, share, exports, prefs
   theme/       the two colour schemes
-  ui/          screens, charts, the speed gauge, the share card
-test/          Kalman step response, trip stat rollups, gauge scaling
-tool/          offline diagnostics — not part of the app build
+  ui/          screens, charts, gauges, the share card
+test/          engine maths, GPS guards, exports, and widget / accessibility tests
+docs/          design notes and the UX build plan
+scripts/       debug deploy and release build
 ```
-
-`tool/dump_ride.dart` reads a pulled copy of the on-device database and
-recomputes distance and speed from the raw track points, flagging GPS gaps and
-jumps. It's how the guards above were validated against real rides.
 
 ---
 
