@@ -772,7 +772,7 @@ class ShareCard extends StatelessWidget {
         children: [
           const Image(
             image: brandLogo,
-            // The PNG is amber; the tint keeps only its shape.
+            // The PNG is white; here it is as quiet as the name beside it.
             color: _muted,
             width: 18,
             height: 18,
