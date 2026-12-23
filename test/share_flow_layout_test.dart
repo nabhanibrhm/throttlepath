@@ -117,6 +117,36 @@ void main() {
     });
   });
 
+  sizes.forEach((name, logical) {
+    testWidgets('the replay side fits on a $name', (t) async {
+      await openSheet(t, logical);
+      await t.tap(find.text('Replay video'));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull, reason: 'the replay side overflowed');
+      for (final label in ['Roadster', 'Sport', 'Scooter', 'Save video']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('Hide start and end'), findsOneWidget);
+
+      await t.ensureVisible(find.text('Share card on top'));
+      await t.tap(find.byType(Switch).last);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+
+      // And back again, to the same card.
+      await t.ensureVisible(find.text('Image card'));
+      await t.tap(find.text('Image card'));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Save PNG'), findsOneWidget);
+      expect(t.takeException(), isNull);
+
+      // Leaving stops the place-name lookups.
+      await t.tapAt(const Offset(5, 5));
+      await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 30));
+    });
+  });
+
   testWidgets('the preview is square and fills the sheet width', (t) async {
     await openSheet(t, const Size(360, 760));
 

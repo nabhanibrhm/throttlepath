@@ -1,12 +1,16 @@
 package id.co.opentrack.throttlepath
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
@@ -42,12 +46,17 @@ class MainActivity : FlutterActivity() {
 
         pip = PipController(this, flutterEngine.dartExecutor.binaryMessenger)
 
+        ReplayEncoder(flutterEngine.dartExecutor.binaryMessenger)
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "shareToInstagram" -> handleShare(call.argument("filePath"),
                         call.argument("topColor"), call.argument("bottomColor"), result)
-                    "saveToGallery" -> handleSaveToGallery(call.argument("filePath"), result)
+                    "shareVideoToInstagram" -> handleShareVideo(call.argument("videoPath"),
+                        call.argument("cardPath"), result)
+                    "saveToGallery" -> handleSaveToGallery(call.argument("filePath"),
+                        call.argument("mimeType") ?: "image/png", result)
                     "shareFile" -> handleShareFile(call.argument("filePath"),
                         call.argument("mimeType"), call.argument("title"), result)
                     "saveDocument" -> handleSaveDocument(call.argument("filePath"),
@@ -123,7 +132,7 @@ class MainActivity : FlutterActivity() {
      * (not installed / older version), so the caller can fall back.
      */
     private fun shareToInstagramStory(uri: Uri, top: String?, bottom: String?): Boolean {
-        val intent = Intent("com.instagram.share.ADD_TO_STORY").apply {
+        val intent = Intent(ADD_TO_STORY).apply {
             setPackage(instagramPackage)
             // Instagram's ADD_TO_STORY filter matches on a MIME type; without it
             // the intent won't resolve (even with the extras below).
@@ -152,6 +161,57 @@ class MainActivity : FlutterActivity() {
     }
 
     /** Standard Android share sheet fallback (image/png). */
+    /**
+     * Opens an Instagram Story with the video filling it and, if there is one,
+     * the share card as a sticker on top. Without Instagram the video goes to the
+     * system share sheet by itself.
+     */
+    private fun handleShareVideo(
+        videoPath: String?,
+        cardPath: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (videoPath.isNullOrEmpty() || !File(videoPath).exists()) {
+            result.error("missing_file", "Video not found: $videoPath", null)
+            return
+        }
+        val video: Uri
+        val card: Uri?
+        try {
+            val authority = "$packageName.fileprovider"
+            video = FileProvider.getUriForFile(this, authority, File(videoPath))
+            card = cardPath?.let { FileProvider.getUriForFile(this, authority, File(it)) }
+        } catch (e: IllegalArgumentException) {
+            result.error("provider_error", e.message, null)
+            return
+        }
+
+        val story = Intent(ADD_TO_STORY).apply {
+            setPackage(instagramPackage)
+            setDataAndType(video, "video/mp4")
+            card?.let { putExtra("interactive_asset_uri", it) }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        // Read in Instagram's own process; the intent flag only covers its data.
+        card?.let {
+            grantUriPermission(instagramPackage, it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(story)
+            result.success("story")
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Not installed: fall through to the share sheet.
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, video)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(send, "Share replay"))
+        result.success("chooser")
+    }
+
     private fun shareViaChooser(uri: Uri) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -342,61 +402,95 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Copies the rendered PNG into the device's Photos app via MediaStore, in a
-     * "ThrottlePath" album (Android 10+). On Android 9 and below, MediaStore
-     * inserts need the legacy WRITE_EXTERNAL_STORAGE permission — if that's
-     * missing, the insert throws and we report "permission_denied" so the Dart
-     * side can request it and retry, rather than declaring/requesting it
-     * upfront on every Android version.
+     * Copies a finished picture or video into the phone's gallery, in a
+     * "ThrottlePath" album. Android 9 and below need the legacy
+     * WRITE_EXTERNAL_STORAGE permission; when it is missing this reports
+     * "permission_denied" so the Dart side can ask for it and retry, rather than
+     * requesting it upfront on every Android version.
+     *
+     * Off the main thread: a minute of video is a long copy.
      */
-    private fun handleSaveToGallery(filePath: String?, result: MethodChannel.Result) {
+    private fun handleSaveToGallery(
+        filePath: String?,
+        mimeType: String,
+        result: MethodChannel.Result,
+    ) {
         if (filePath.isNullOrEmpty()) {
             result.error("no_path", "filePath is required", null)
             return
         }
         val file = File(filePath)
         if (!file.exists()) {
-            result.error("missing_file", "Share image not found: $filePath", null)
+            result.error("missing_file", "File not found: $filePath", null)
+            return
+        }
+        val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+        if (legacy && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            result.error("permission_denied", "Storage permission is missing", null)
+            return
+        }
+
+        thread {
+            val error = runCatching { copyToGallery(file, mimeType, legacy) }.exceptionOrNull()
+            runOnUiThread {
+                if (error == null) result.success(null)
+                else result.error("save_failed", error.toString(), null)
+            }
+        }
+    }
+
+    private fun copyToGallery(file: File, mimeType: String, legacy: Boolean) {
+        val video = mimeType.startsWith("video/")
+        val folder =
+            if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+        val collection =
+            if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val name = "throttlepath_${System.currentTimeMillis()}.${if (video) "mp4" else "png"}"
+
+        if (legacy) {
+            // Before Android 10 the media store picks its own folder and, for a
+            // video, the wrong file extension, so the file is placed by hand.
+            @Suppress("DEPRECATION")
+            val album = File(Environment.getExternalStoragePublicDirectory(folder), "ThrottlePath")
+            if (!album.isDirectory && !album.mkdirs()) throw IOException("Could not create $album")
+            val target = File(album, name)
+            try {
+                file.copyTo(target)
+            } catch (e: Exception) {
+                target.delete()
+                throw e
+            }
+            MediaScannerConnection.scanFile(
+                applicationContext, arrayOf(target.path), arrayOf(mimeType), null,
+            )
             return
         }
 
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "throttlepath_${System.currentTimeMillis()}.png")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ThrottlePath")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/ThrottlePath")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-
-        val itemUri = try {
-            contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        } catch (e: SecurityException) {
-            result.error("permission_denied", e.message, null)
-            return
-        }
-        if (itemUri == null) {
-            result.error("save_failed", "MediaStore insert returned null", null)
-            return
-        }
-
+        val item = contentResolver.insert(collection, values)
+            ?: throw IOException("MediaStore insert returned null")
         try {
-            contentResolver.openOutputStream(itemUri)?.use { out ->
+            contentResolver.openOutputStream(item)?.use { out ->
                 file.inputStream().use { input -> input.copyTo(out) }
             } ?: throw IOException("Could not open output stream")
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val donePending = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                contentResolver.update(itemUri, donePending, null, null)
-            }
-            result.success(null)
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            contentResolver.update(item, done, null, null)
         } catch (e: Exception) {
-            contentResolver.delete(itemUri, null, null)
-            result.error("save_failed", e.message, null)
+            contentResolver.delete(item, null, null)
+            throw e
         }
     }
 
     private companion object {
+        const val ADD_TO_STORY = "com.instagram.share.ADD_TO_STORY"
         const val SAVE_DOCUMENT = 4101
         const val OPEN_DOCUMENT = 4102
     }

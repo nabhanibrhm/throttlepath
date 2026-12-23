@@ -85,6 +85,7 @@ flutter:
 
   assets:
     - assets/icon/logo_foreground.png
+    - assets/bikes/
 
   # Inter (the app's UI face, matching the design prototype) bundled locally
   # for offline-first typography (see app_theme).

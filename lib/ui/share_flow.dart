@@ -9,9 +9,12 @@ import '../data/models/ride.dart';
 import '../data/models/track_point.dart';
 import '../providers/settings_providers.dart';
 import '../services/gpx_export.dart';
+import '../services/replay_route.dart';
 import '../services/ride_share.dart';
 import '../services/share_basemap.dart';
 import '../theme/app_theme.dart';
+import 'replay_share_panel.dart';
+import 'replay_video_dialog.dart';
 import 'share_card.dart';
 import 'tracking_map_screen.dart' show basemapUrl;
 
@@ -29,13 +32,18 @@ enum _ShareAction {
 /// What the composer sheet hands back: the layout on screen when the rider chose,
 /// and what they chose. `gpx` has no layout — it exports the track, not a card.
 class _ShareRequest {
-  const _ShareRequest.card(this.layout, this.action, this.scrim) : gpx = false;
+  const _ShareRequest.card(this.layout, this.action, this.scrim)
+    : gpx = false,
+      replay = null;
+  const _ShareRequest.video(this.layout, this.action, this.scrim, this.replay)
+    : gpx = false;
   // The layout and backdrop are unused on this path; they just have to be values.
   const _ShareRequest.gpx()
-      : layout = ShareLayout.split,
-        action = _ShareAction.more,
-        scrim = true,
-        gpx = true;
+    : layout = ShareLayout.split,
+      action = _ShareAction.more,
+      scrim = true,
+      replay = null,
+      gpx = true;
 
   final ShareLayout layout;
   final _ShareAction action;
@@ -45,6 +53,10 @@ class _ShareRequest {
   /// as it was previewed.
   final bool scrim;
   final bool gpx;
+
+  /// Set when it is the replay video being shared; [layout] is then about the
+  /// card laid on top of it.
+  final ReplayChoice? replay;
 }
 
 /// Carries the basemap between the sheet and the render that follows it.
@@ -62,6 +74,9 @@ class _BasemapHolder {
   /// Awaited before the export so a rider who taps Instagram while the tiles are
   /// still arriving gets the card they asked for rather than a silent fallback.
   Future<void>? pending;
+
+  /// Whether the rider had the map switched on when they left the sheet.
+  bool wanted = false;
 
   void dispose() {
     value?.dispose();
@@ -113,6 +128,22 @@ Future<void> showShareFlow(
     );
     if (request == null || !context.mounted) return;
 
+    final replay = request.replay;
+    if (replay != null) {
+      final withMap = basemap.wanted && request.layout != ShareLayout.trace;
+      onBusyChanged(true);
+      try {
+        await _makeReplay(context, ride, unit, request, replay, withMap);
+      } catch (_) {
+        if (context.mounted) {
+          _showMessage(context, "Couldn't make the video. Try again.");
+        }
+      } finally {
+        onBusyChanged(false);
+      }
+      return;
+    }
+
     // The tiles may still be arriving. Better a share that waits a beat than one
     // that quietly drops the map the rider switched on and previewed.
     await basemap.pending;
@@ -122,7 +153,11 @@ Future<void> showShareFlow(
     onBusyChanged(true);
     try {
       if (request.gpx) {
-        await GpxExport.share(ride: ride, points: points, stintStarts: stintStarts);
+        await GpxExport.share(
+          ride: ride,
+          points: points,
+          stintStarts: stintStarts,
+        );
       } else {
         switch (request.action) {
           case _ShareAction.instagram:
@@ -147,7 +182,9 @@ Future<void> showShareFlow(
               stintStarts: stintStarts,
               basemap: tiles,
             );
-            if (context.mounted) _showMessage(context, 'Saved to your gallery.');
+            if (context.mounted) {
+              _showMessage(context, 'Saved to your gallery.');
+            }
           case _ShareAction.more:
             await RideShare.shareToSystem(
               context: context,
@@ -168,8 +205,8 @@ Future<void> showShareFlow(
           request.gpx
               ? "Couldn't export the track. Try again."
               : request.action == _ShareAction.gallery
-                  ? "Couldn't save the image. Try again."
-                  : "Couldn't share this $subject. Try again.",
+              ? "Couldn't save the image. Try again."
+              : "Couldn't share this $subject. Try again.",
         );
       }
     } finally {
@@ -178,6 +215,63 @@ Future<void> showShareFlow(
   } finally {
     basemap.dispose();
   }
+}
+
+Future<void> _makeReplay(
+  BuildContext context,
+  Ride ride,
+  SpeedUnit unit,
+  _ShareRequest request,
+  ReplayChoice replay,
+  bool withMap,
+) async {
+  String? card;
+  if (replay.cardOnTop && request.action == _ShareAction.instagram) {
+    final shown = replay.cardPoints;
+    // Loaded afresh even if the sheet had one: that map is framed around the
+    // whole route, and would show where the hidden ends are.
+    final tiles = withMap && shown.points.isNotEmpty
+        ? await ShareBasemapLoader.load(
+            route: [
+              for (final p in shown.points) LatLng(p.latitude, p.longitude),
+            ],
+            urlTemplate: basemapUrl(true),
+          )
+        : null;
+    try {
+      if (!context.mounted) return;
+      card = await RideShare.renderToFile(
+        context: context,
+        ride: ride,
+        points: shown.points,
+        unit: unit,
+        layout: request.layout,
+        // Over a map a see-through card cannot be read.
+        scrim: true,
+        stintStarts: shown.stintStarts,
+        basemap: tiles,
+      );
+    } finally {
+      tiles?.dispose();
+    }
+  }
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => ReplayVideoDialog(
+      ride: ride,
+      unit: unit,
+      options: replay.optionsFor(cardOnTop: card != null),
+      areas: replay.areas,
+      cardPath: card,
+      then: switch (request.action) {
+        _ShareAction.instagram => ReplayDestination.instagram,
+        _ShareAction.gallery => ReplayDestination.gallery,
+        _ShareAction.more => ReplayDestination.more,
+      },
+    ),
+  );
 }
 
 /// The sheet: a live preview that fills the width it can, a swipeable strip of
@@ -206,8 +300,16 @@ class _ShareComposer extends ConsumerStatefulWidget {
 }
 
 class _ShareComposerState extends ConsumerState<_ShareComposer> {
-  final PageController _pages = PageController();
+  PageController _pages = PageController();
   int _index = 0;
+
+  bool _video = false;
+
+  /// Made when the video side is first opened, and kept while the sheet is.
+  ReplayChoice? _replay;
+
+  /// Set on the way out with a video, whose place names are still wanted then.
+  bool _leavingWithVideo = false;
 
   /// True while tiles are in flight, so the row can say so instead of the
   /// preview just sitting there looking like the switch did nothing.
@@ -220,6 +322,7 @@ class _ShareComposerState extends ConsumerState<_ShareComposer> {
   @override
   void dispose() {
     _pages.dispose();
+    if (!_leavingWithVideo) _replay?.cancel();
     super.dispose();
   }
 
@@ -236,21 +339,22 @@ class _ShareComposerState extends ConsumerState<_ShareComposer> {
     if (widget.points.isEmpty) return;
 
     setState(() => _loadingMap = true);
-    final future = ShareBasemapLoader.load(
-      route: [
-        for (final p in widget.points) LatLng(p.latitude, p.longitude),
-      ],
-      // The card is always the dark brand look, whatever theme the app is in.
-      urlTemplate: basemapUrl(true),
-    ).then((map) {
-      widget.basemap.value = map;
-      if (mounted) {
-        setState(() {
-          _loadingMap = false;
-          _mapUnavailable = map == null;
+    final future =
+        ShareBasemapLoader.load(
+          route: [
+            for (final p in widget.points) LatLng(p.latitude, p.longitude),
+          ],
+          // The card is always the dark brand look, whatever theme the app is in.
+          urlTemplate: basemapUrl(true),
+        ).then((map) {
+          widget.basemap.value = map;
+          if (mounted) {
+            setState(() {
+              _loadingMap = false;
+              _mapUnavailable = map == null;
+            });
+          }
         });
-      }
-    });
     widget.basemap.pending = future;
   }
 
@@ -280,6 +384,34 @@ class _ShareComposerState extends ConsumerState<_ShareComposer> {
     });
   }
 
+  void _showVideo(bool video) {
+    if (video == _video) return;
+    setState(() {
+      _video = video;
+      if (video) {
+        _replay ??= ReplayChoice(
+          ride: widget.ride,
+          route: ReplayRoute(widget.points, stintStarts: widget.stintStarts),
+        );
+      } else {
+        // The card pages were gone meanwhile and come back at the first one.
+        _pages.dispose();
+        _pages = PageController(initialPage: _index);
+      }
+    });
+  }
+
+  void _choose(_ShareAction action, bool scrim) {
+    final replay = _video ? _replay : null;
+    widget.basemap.wanted = ref.read(shareBasemapProvider);
+    _leavingWithVideo = replay != null;
+    Navigator.of(context).pop(
+      replay == null
+          ? _ShareRequest.card(_layout, action, scrim)
+          : _ShareRequest.video(_layout, action, scrim, replay),
+    );
+  }
+
   void _select(int i) {
     if (i == _index) return;
     setState(() => _index = i);
@@ -296,6 +428,8 @@ class _ShareComposerState extends ConsumerState<_ShareComposer> {
     final media = MediaQuery.of(context);
     final scrim = ref.watch(shareScrimProvider);
     final wantsMap = ref.watch(shareBasemapProvider);
+    // The first sheet after a launch opens before the saved choice is read.
+    ref.listen(shareBasemapProvider, (_, on) => _wantBasemap(on));
     // Trace draws no route, so there is nothing for a map to sit under.
     final mapAllowed = _layout != ShareLayout.trace;
     final tiles = wantsMap && mapAllowed ? widget.basemap.value : null;
@@ -303,16 +437,18 @@ class _ShareComposerState extends ConsumerState<_ShareComposer> {
     // (20dp of padding either side) is also as tall as it can usefully be. The
     // second term is the rest of the sheet — handle, title, the settings row,
     // chips, blurb, destinations, GPX row — so on a short screen the preview
-    // gives way. It went 300 -> 348 when the backdrop switch was added; a switch
-    // carries a 48dp tap target, and leaving the old figure is what makes a sheet
-    // overflow. The map switch cost nothing further only because it shares that
-    // one row — see the settings row below before splitting it in two.
-    // Never past 1:1; scaling a 360dp card up only softens it. The 120dp floor is
-    // for the shortest supported screen, where the chrome alone fills the sheet —
-    // it was 140 until the backdrop row arrived and took the last of the slack.
+    // gives way. Raise it with anything added below; a sheet that still does not
+    // fit scrolls.
+    // Never past 1:1; scaling a 360dp card up only softens it. The floor is for
+    // the shortest supported screen, where the chrome alone fills the sheet, and
+    // where the title makes way too: the tabs under it say as much.
+    final short = media.size.height < 540;
     final double preview = math
-        .min(media.size.width - 40, media.size.height * 0.9 - 348)
-        .clamp(120, 360)
+        .min(
+          media.size.width - 40,
+          media.size.height * 0.9 - 360 - media.padding.bottom,
+        )
+        .clamp(100, 360)
         .toDouble();
     return ConstrainedBox(
       // A ceiling now, not a target. While the card was 9:16 the sheet took every
@@ -322,206 +458,244 @@ class _ShareComposerState extends ConsumerState<_ShareComposer> {
       constraints: BoxConstraints(maxHeight: media.size.height * 0.9),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: cx.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Share this ${widget.subject}',
-                      style: TextStyle(
-                        color: cx.textBright,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'Swipe to change style',
-                    style:
-                        TextStyle(color: cx.textTertiary, fontSize: kMinFontSize),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            // Above the preview rather than beside the destinations: these change
-            // what you are looking at, so they belong with the thing they change.
-            //
-            // Both on one row, which is not tidiness — it is the only way the map
-            // switch fits. A second switch row costs 48dp, and on the shortest
-            // supported phone the sheet is already within 7dp of its cap with the
-            // preview at its floor; the sheet simply overflowed. The two hint
-            // sentences that used to sit beside "Dark backdrop" paid for it: the
-            // live preview a few dp below answers "what does this do" better than
-            // they did, and the one hint that says something the preview *cannot*
-            // — why a map is missing — is kept.
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Text(
-                    'Backdrop',
-                    style: TextStyle(
-                      color: cx.textBright,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Switch(
-                    value: scrim,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: (v) =>
-                        ref.read(shareScrimProvider.notifier).set(v),
-                  ),
-                  // Immediately left of the control it is about, and flexible so
-                  // it gives way rather than overflowing a narrow phone.
-                  Expanded(
-                    child: Text(
-                      _mapHint(mapAllowed: mapAllowed, on: wantsMap),
-                      textAlign: TextAlign.right,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: cx.textTertiary, fontSize: kMinFontSize),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Map',
-                    style: TextStyle(
-                      color: mapAllowed ? cx.textBright : cx.textDim,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Switch(
-                    value: wantsMap && mapAllowed,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    // Disabled on Trace rather than hidden: a control that appears
-                    // and vanishes as the rider swipes styles is worse than one
-                    // that stays put and says why it cannot be used here — and it
-                    // keeps the sheet's height fixed, which the preview maths
-                    // below depends on.
-                    onChanged: mapAllowed
-                        ? (v) {
-                            ref.read(shareBasemapProvider.notifier).set(v);
-                            _wantBasemap(v);
-                          }
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            SizedBox(
-              height: preview,
-              child: PageView.builder(
-                controller: _pages,
-                itemCount: ShareLayout.values.length,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (_, i) => _Preview(
-                  ride: widget.ride,
-                  points: widget.points,
-                  unit: widget.unit,
-                  stintStarts: widget.stintStarts,
-                  layout: ShareLayout.values[i],
-                  scrim: scrim,
-                  basemap:
-                      ShareLayout.values[i] == ShareLayout.trace ? null : tiles,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: cx.border,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            // Layout names as a scrollable strip. Doubles as the page indicator —
-            // four unlabelled dots told the rider how many styles existed and
-            // nothing about which one they were looking at.
-            SizedBox(
-              height: 40,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
+              const SizedBox(height: 12),
+              if (!short) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Share this ${widget.subject}',
+                          style: TextStyle(
+                            color: cx.textBright,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (!_video)
+                        Text(
+                          'Swipe to change style',
+                          style: TextStyle(
+                            color: cx.textTertiary,
+                            fontSize: kMinFontSize,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                itemCount: ShareLayout.values.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) => _LayoutChip(
-                  label: ShareLayout.values[i].title,
-                  selected: i == _index,
-                  onTap: () => _select(i),
-                ),
+                child: _KindTabs(video: _video, onChanged: _showVideo),
               ),
-            ),
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                _layout.blurb,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: cx.textDim, fontSize: kMinFontSize),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  for (final a in _ShareAction.values) ...[
-                    if (a != _ShareAction.values.first)
-                      const SizedBox(width: 10),
-                    Expanded(
-                      child: _DestinationTile(
-                        action: a,
-                        primary: a == _ShareAction.instagram,
-                        onTap: () => Navigator.of(context)
-                            .pop(_ShareRequest.card(_layout, a, scrim)),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            // The track itself, kept clearly apart from the card destinations —
-            // it is data, not a picture, and nothing above it applies to it.
-            const SizedBox(height: 10),
-            Divider(color: cx.border, height: 1),
-            InkWell(
-              onTap: () =>
-                  Navigator.of(context).pop(const _ShareRequest.gpx()),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                child: Row(
-                  children: [
-                    Icon(Icons.route_outlined, size: 18, color: cx.textDim),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Export the track as GPX',
+              const SizedBox(height: 4),
+              if (_video)
+                ReplaySharePanel(
+                  choice: _replay!,
+                  unit: widget.unit,
+                  height: (media.size.height * 0.9 - 438 - media.padding.bottom)
+                      .clamp(180.0, 420.0),
+                  cardBuilder: (points, stintStarts) => ShareCard(
+                    ride: widget.ride,
+                    points: points,
+                    unit: widget.unit,
+                    layout: _layout,
+                    // Over a map a see-through card cannot be read.
+                    scrim: true,
+                    stintStarts: stintStarts,
+                  ),
+                )
+              else ...[
+                // Above the preview rather than beside the destinations: these change
+                // what you are looking at, so they belong with the thing they change.
+                //
+                // Both on one row, which is not tidiness — it is the only way the map
+                // switch fits. A second switch row costs 48dp, and on the shortest
+                // supported phone the sheet is already within 7dp of its cap with the
+                // preview at its floor; the sheet simply overflowed. The two hint
+                // sentences that used to sit beside "Dark backdrop" paid for it: the
+                // live preview a few dp below answers "what does this do" better than
+                // they did, and the one hint that says something the preview *cannot*
+                // — why a map is missing — is kept.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Backdrop',
                         style: TextStyle(
                           color: cx.textBright,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      Switch(
+                        value: scrim,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onChanged: (v) =>
+                            ref.read(shareScrimProvider.notifier).set(v),
+                      ),
+                      // Immediately left of the control it is about, and flexible so
+                      // it gives way rather than overflowing a narrow phone.
+                      Expanded(
+                        child: Text(
+                          _mapHint(mapAllowed: mapAllowed, on: wantsMap),
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: cx.textTertiary,
+                            fontSize: kMinFontSize,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Map',
+                        style: TextStyle(
+                          color: mapAllowed ? cx.textBright : cx.textDim,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Switch(
+                        value: wantsMap && mapAllowed,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        // Disabled on Trace rather than hidden: a control that appears
+                        // and vanishes as the rider swipes styles is worse than one
+                        // that stays put and says why it cannot be used here — and it
+                        // keeps the sheet's height fixed, which the preview maths
+                        // below depends on.
+                        onChanged: mapAllowed
+                            ? (v) {
+                                ref.read(shareBasemapProvider.notifier).set(v);
+                                _wantBasemap(v);
+                              }
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: preview,
+                  child: PageView.builder(
+                    controller: _pages,
+                    itemCount: ShareLayout.values.length,
+                    onPageChanged: (i) => setState(() => _index = i),
+                    itemBuilder: (_, i) => _Preview(
+                      ride: widget.ride,
+                      points: widget.points,
+                      unit: widget.unit,
+                      stintStarts: widget.stintStarts,
+                      layout: ShareLayout.values[i],
+                      scrim: scrim,
+                      basemap: ShareLayout.values[i] == ShareLayout.trace
+                          ? null
+                          : tiles,
                     ),
-                    Icon(Icons.chevron_right, size: 18, color: cx.textDim),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Layout names as a scrollable strip. Doubles as the page indicator —
+                // four unlabelled dots told the rider how many styles existed and
+                // nothing about which one they were looking at.
+                SizedBox(
+                  height: 40,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    itemCount: ShareLayout.values.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) => _LayoutChip(
+                      label: ShareLayout.values[i].title,
+                      selected: i == _index,
+                      onTap: () => _select(i),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    _layout.blurb,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cx.textDim, fontSize: kMinFontSize),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    for (final a in _ShareAction.values) ...[
+                      if (a != _ShareAction.values.first)
+                        const SizedBox(width: 10),
+                      Expanded(
+                        child: _DestinationTile(
+                          label: _video && a == _ShareAction.gallery
+                              ? 'Save video'
+                              : a.label,
+                          icon: a.icon,
+                          primary: a == _ShareAction.instagram,
+                          onTap: () => _choose(a, scrim),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-            ),
-          ],
+              // The track itself, kept clearly apart from the card destinations —
+              // it is data, not a picture, and nothing above it applies to it.
+              const SizedBox(height: 10),
+              Divider(color: cx.border, height: 1),
+              InkWell(
+                onTap: () =>
+                    Navigator.of(context).pop(const _ShareRequest.gpx()),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.route_outlined, size: 18, color: cx.textDim),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Export the track as GPX',
+                          style: TextStyle(
+                            color: cx.textBright,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: cx.textDim),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -585,6 +759,59 @@ class _Preview extends StatelessWidget {
   }
 }
 
+/// Image card | Replay video.
+class _KindTabs extends StatelessWidget {
+  const _KindTabs({required this.video, required this.onChanged});
+
+  final bool video;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cx = AppColors.of(context);
+    Widget tab(String label, bool selected, VoidCallback onTap) => Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? cx.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(11),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: selected ? cx.onAccent : cx.textDim,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: cx.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cx.border),
+      ),
+      child: Row(
+        children: [
+          tab('Image card', !video, () => onChanged(false)),
+          tab('Replay video', video, () => onChanged(true)),
+        ],
+      ),
+    );
+  }
+}
+
 class _LayoutChip extends StatelessWidget {
   const _LayoutChip({
     required this.label,
@@ -637,12 +864,14 @@ class _LayoutChip extends StatelessWidget {
 /// the others are outlined peers of each other.
 class _DestinationTile extends StatelessWidget {
   const _DestinationTile({
-    required this.action,
+    required this.label,
+    required this.icon,
     required this.primary,
     required this.onTap,
   });
 
-  final _ShareAction action;
+  final String label;
+  final IconData icon;
   final bool primary;
   final VoidCallback onTap;
 
@@ -652,7 +881,7 @@ class _DestinationTile extends StatelessWidget {
     final fg = primary ? cx.onAccent : cx.textBright;
     return Semantics(
       button: true,
-      label: action.label,
+      label: label,
       child: ExcludeSemantics(
         child: Material(
           color: primary ? cx.accent : cx.surface,
@@ -670,13 +899,13 @@ class _DestinationTile extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(action.icon, size: 17, color: fg),
+                  Icon(icon, size: 17, color: fg),
                   const SizedBox(width: 7),
                   // The three labels differ in width; let the longest shrink
                   // rather than overflow a third of the row.
                   Flexible(
                     child: Text(
-                      action.label,
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

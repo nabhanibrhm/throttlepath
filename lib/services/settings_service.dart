@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/record_view.dart';
 import '../core/speed_gauge_style.dart';
+import '../core/replay_bike.dart';
 import '../core/units.dart';
 
 /// Tiny file-backed store for user preferences. Kept dependency-free (plain file
@@ -27,6 +28,8 @@ class SettingsService {
   static const _shareScrimFileName = 'share_scrim.txt';
   static const _shareBasemapFileName = 'share_map.txt';
   static const _ttffSamplesFileName = 'gnss_ttff.txt';
+  static const _replayHideEndsFileName = 'replay_hide_ends.txt';
+  static const _replayBikeFileName = 'replay_bike.txt';
   static const _lastBackupFileName = 'last_backup.txt';
 
   Future<File> _resolveNamed(String name) async {
@@ -59,6 +62,24 @@ class SettingsService {
           ThemeMode.dark => 'dark',
         },
       );
+
+  /// Whether replay videos leave out the start and end of the route. **Defaults
+  /// to on**: those two places are usually a home and a workplace, and a video is
+  /// made to be posted.
+  Future<bool> loadReplayHideEnds() =>
+      _loadFlag(_replayHideEndsFileName, fallback: true);
+
+  /// Persists the replay privacy preference. Best-effort.
+  Future<void> saveReplayHideEnds(bool enabled) =>
+      _saveFlag(_replayHideEndsFileName, enabled);
+
+  /// The motorcycle last chosen for a replay video.
+  Future<ReplayBike> loadReplayBike() =>
+      _loadTag(_replayBikeFileName, ReplayBike.fromTag, ReplayBike.roadster);
+
+  /// Persists the replay motorcycle. Best-effort.
+  Future<void> saveReplayBike(ReplayBike bike) =>
+      _saveTag(_replayBikeFileName, bike.name);
 
   /// Loads the display speed/distance unit. Defaults to km/h on first run or
   /// any read error.

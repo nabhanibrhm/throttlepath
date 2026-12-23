@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../core/units.dart';
 import '../data/models/ride.dart';
@@ -85,6 +84,37 @@ class RideShare {
     final file = File('${shareDir.path}/ride_${ride.id}.png');
     await file.writeAsBytes(pngBytes, flush: true);
     return file;
+  }
+
+  /// Renders the card to a file, for use as a sticker over a replay video.
+  static Future<String> renderToFile({
+    required BuildContext context,
+    required Ride ride,
+    required List<TrackPoint> points,
+    required SpeedUnit unit,
+    required ShareLayout layout,
+    required bool scrim,
+    List<int> stintStarts = const [],
+    ShareBasemap? basemap,
+  }) async {
+    final pngBytes = await _renderPng(
+        context, ride, points, unit, layout, scrim, stintStarts, basemap);
+    return (await _writeToCache(ride, pngBytes)).path;
+  }
+
+  /// Opens an Instagram Story with the video at [videoPath] filling it and the
+  /// card at [cardPath], if any, as a sticker on top. Falls back to the system
+  /// share sheet, with the video alone, when Instagram is not installed.
+  static Future<ShareOutcome> shareVideoToInstagram(String videoPath,
+      {String? cardPath}) async {
+    final result =
+        await _channel.invokeMethod<String>('shareVideoToInstagram', {
+      'videoPath': videoPath,
+      'cardPath': cardPath,
+    });
+    return result == 'story'
+        ? ShareOutcome.instagramStory
+        : ShareOutcome.systemChooser;
   }
 
   /// Renders [ride] (+ its [points]) and shares it to Instagram (with a
@@ -174,15 +204,6 @@ class RideShare {
             context, ride, points, unit, layout, scrim, stintStarts, basemap);
     final file = await _writeToCache(ride, pngBytes);
 
-    try {
-      await _channel.invokeMethod('saveToGallery', {'filePath': file.path});
-    } on PlatformException catch (e) {
-      if (e.code != 'permission_denied') rethrow;
-      final status = await Permission.storage.request();
-      if (!status.isGranted) {
-        throw StateError('Storage permission denied');
-      }
-      await _channel.invokeMethod('saveToGallery', {'filePath': file.path});
-    }
+    await ShareChannel.saveToGallery(file.path);
   }
 }
